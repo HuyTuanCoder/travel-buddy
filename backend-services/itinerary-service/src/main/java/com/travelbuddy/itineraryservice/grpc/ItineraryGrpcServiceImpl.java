@@ -4,6 +4,9 @@ import com.travelbuddy.itinerary.grpc.*;
 import com.travelbuddy.itineraryservice.dto.AddStopRequest;
 import com.travelbuddy.itineraryservice.dto.UpdateStopRequest;
 import com.travelbuddy.itineraryservice.dto.TripStopResponse;
+import com.travelbuddy.itineraryservice.exception.AccessDeniedException;
+import com.travelbuddy.itineraryservice.exception.InvalidRequestException;
+import com.travelbuddy.itineraryservice.exception.ItineraryNotFoundException;
 import com.travelbuddy.itineraryservice.model.StopType;
 import com.travelbuddy.itineraryservice.model.ItineraryDay;
 import com.travelbuddy.itineraryservice.repository.ItineraryDayRepository;
@@ -15,6 +18,7 @@ import org.slf4j.LoggerFactory;
 
 import java.math.BigDecimal;
 import java.time.LocalTime;
+import java.time.format.DateTimeParseException;
 import java.util.UUID;
 
 @GrpcService
@@ -31,7 +35,38 @@ public class ItineraryGrpcServiceImpl extends ItineraryGrpcServiceGrpc.Itinerary
     private UUID resolveDayId(String tripId, int dayNumber) {
         return dayRepository.findByItineraryIdAndDayNumber(UUID.fromString(tripId), dayNumber)
                 .map(ItineraryDay::getId)
-                .orElseThrow(() -> new IllegalArgumentException("No day found for Trip " + tripId + " at Day " + dayNumber));
+                .orElseThrow(() -> new ItineraryNotFoundException("No day found for Trip " + tripId + " at Day " + dayNumber));
+    }
+
+    private StopType toDomainStopType(StopTypeGrpc grpcType) {
+        if (grpcType == StopTypeGrpc.HOTEL) {
+            return StopType.LODGING;
+        }
+        return StopType.valueOf(grpcType.name());
+    }
+
+    private StopTypeGrpc toGrpcStopType(StopType domainType) {
+        if (domainType == StopType.LODGING) {
+            return StopTypeGrpc.HOTEL;
+        }
+        return StopTypeGrpc.valueOf(domainType.name());
+    }
+
+    private io.grpc.StatusRuntimeException toGrpcError(Exception e) {
+        io.grpc.Status status;
+        if (e instanceof ItineraryNotFoundException) {
+            status = io.grpc.Status.NOT_FOUND;
+        } else if (e instanceof AccessDeniedException) {
+            status = io.grpc.Status.PERMISSION_DENIED;
+        } else if (e instanceof InvalidRequestException
+                || e instanceof IllegalArgumentException
+                || e instanceof DateTimeParseException
+                || e instanceof ArithmeticException) {
+            status = io.grpc.Status.INVALID_ARGUMENT;
+        } else {
+            status = io.grpc.Status.INTERNAL;
+        }
+        return status.withDescription(e.getMessage()).withCause(e).asRuntimeException();
     }
 
     private TripStopGrpcResponse mapToGrpcResponse(TripStopResponse result) {
@@ -40,7 +75,7 @@ public class ItineraryGrpcServiceImpl extends ItineraryGrpcServiceGrpc.Itinerary
                 .setGooglePlaceId(result.getGooglePlaceId() != null ? result.getGooglePlaceId() : "")
                 .setVisitOrder(result.getVisitOrder() != null ? result.getVisitOrder() : 0);
 
-        if (result.getStopType() != null) builder.setStopType(StopTypeGrpc.valueOf(result.getStopType().name()));
+        if (result.getStopType() != null) builder.setStopType(toGrpcStopType(result.getStopType()));
         if (result.getArrivalTime() != null) builder.setArrivalTime(result.getArrivalTime().toString());
         if (result.getDepartureTime() != null) builder.setDepartureTime(result.getDepartureTime().toString());
         if (result.getEstimatedCost() != null) builder.setEstimatedCost(result.getEstimatedCost().toString());
@@ -64,7 +99,7 @@ public class ItineraryGrpcServiceImpl extends ItineraryGrpcServiceGrpc.Itinerary
             AddStopRequest dto = new AddStopRequest();
             dto.setGooglePlaceId(request.getGooglePlaceId());
             if (request.getStopType() != StopTypeGrpc.UNKNOWN && request.getStopType() != StopTypeGrpc.UNRECOGNIZED) {
-                dto.setStopType(StopType.valueOf(request.getStopType().name()));
+                dto.setStopType(toDomainStopType(request.getStopType()));
             }
             if (!request.getArrivalTime().isEmpty()) dto.setArrivalTime(LocalTime.parse(request.getArrivalTime()));
             if (!request.getDepartureTime().isEmpty()) dto.setDepartureTime(LocalTime.parse(request.getDepartureTime()));
@@ -76,7 +111,7 @@ public class ItineraryGrpcServiceImpl extends ItineraryGrpcServiceGrpc.Itinerary
             responseObserver.onCompleted();
         } catch (Exception e) {
             log.error("[gRPC] Error in AddStop", e);
-            responseObserver.onError(io.grpc.Status.INTERNAL.withDescription(e.getMessage()).withCause(e).asRuntimeException());
+            responseObserver.onError(toGrpcError(e));
         }
     }
 
@@ -89,7 +124,7 @@ public class ItineraryGrpcServiceImpl extends ItineraryGrpcServiceGrpc.Itinerary
             responseObserver.onCompleted();
         } catch (Exception e) {
             log.error("[gRPC] Error in RemoveStop", e);
-            responseObserver.onError(io.grpc.Status.INTERNAL.withDescription(e.getMessage()).withCause(e).asRuntimeException());
+            responseObserver.onError(toGrpcError(e));
         }
     }
 
@@ -99,7 +134,7 @@ public class ItineraryGrpcServiceImpl extends ItineraryGrpcServiceGrpc.Itinerary
         try {
             UpdateStopRequest dto = new UpdateStopRequest();
             if (request.getStopType() != StopTypeGrpc.UNKNOWN && request.getStopType() != StopTypeGrpc.UNRECOGNIZED) {
-                dto.setStopType(StopType.valueOf(request.getStopType().name()));
+                dto.setStopType(toDomainStopType(request.getStopType()));
             }
             if (!request.getArrivalTime().isEmpty()) dto.setArrivalTime(LocalTime.parse(request.getArrivalTime()));
             if (!request.getDepartureTime().isEmpty()) dto.setDepartureTime(LocalTime.parse(request.getDepartureTime()));
@@ -111,7 +146,7 @@ public class ItineraryGrpcServiceImpl extends ItineraryGrpcServiceGrpc.Itinerary
             responseObserver.onCompleted();
         } catch (Exception e) {
             log.error("[gRPC] Error in UpdateStop", e);
-            responseObserver.onError(io.grpc.Status.INTERNAL.withDescription(e.getMessage()).withCause(e).asRuntimeException());
+            responseObserver.onError(toGrpcError(e));
         }
     }
 
@@ -129,7 +164,7 @@ public class ItineraryGrpcServiceImpl extends ItineraryGrpcServiceGrpc.Itinerary
             responseObserver.onCompleted();
         } catch (Exception e) {
             log.error("[gRPC] Error in MoveStop", e);
-            responseObserver.onError(io.grpc.Status.INTERNAL.withDescription(e.getMessage()).withCause(e).asRuntimeException());
+            responseObserver.onError(toGrpcError(e));
         }
     }
 }

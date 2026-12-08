@@ -16,6 +16,7 @@ import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import jakarta.servlet.http.HttpServletRequestWrapper;
 
 @Component
@@ -70,7 +71,8 @@ public class AuthenticationFilter extends OncePerRequestFilter {
 
     public MutableHttpServletRequest(HttpServletRequest request) {
       super(request);
-      this.customHeaders = new HashMap<>();
+      // HTTP header lookup must be case-insensitive so lowercase client headers cannot bypass X-User-Id
+      this.customHeaders = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
     }
 
     public void putHeader(String name, String value) {
@@ -89,7 +91,11 @@ public class AuthenticationFilter extends OncePerRequestFilter {
     @Override
     public Enumeration<String> getHeaderNames() {
       List<String> names = Collections.list(super.getHeaderNames());
-      names.addAll(customHeaders.keySet());
+      for (String customName : customHeaders.keySet()) {
+        if (names.stream().noneMatch(customName::equalsIgnoreCase)) {
+          names.add(customName);
+        }
+      }
       return Collections.enumeration(names);
     }
 

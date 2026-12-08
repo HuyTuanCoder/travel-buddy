@@ -1,6 +1,7 @@
 package com.travelbuddy.itineraryservice.service;
 
 import com.travelbuddy.itineraryservice.dto.*;
+import com.travelbuddy.itineraryservice.exception.AccessDeniedException;
 import com.travelbuddy.itineraryservice.mapper.ItineraryMapper;
 import com.travelbuddy.itineraryservice.model.*;
 import com.travelbuddy.itineraryservice.repository.*;
@@ -188,9 +189,16 @@ public class ItineraryService {
         }
     }
 
-    // 3. Process incoming days
+    // 3. Process incoming days (offset existing days temporarily to avoid UNIQUE(itinerary_id, day_number) collisions)
     Map<String, ItineraryDay> processedDays = new java.util.HashMap<>();
-    
+    int tempOffset = -1;
+    for (ItineraryDay existingDay : existingDays) {
+      if (incomingDayIds.contains(existingDay.getId())) {
+        existingDay.setDayNumber(tempOffset--);
+        dayRepository.saveAndFlush(existingDay);
+      }
+    }
+
     for (int i = 0; i < request.getDays().size(); i++) {
         BatchUpdateDayRequest dayReq = request.getDays().get(i);
         UUID dayId = null;
@@ -243,7 +251,8 @@ public class ItineraryService {
         Map<UUID, TripStop> existingStopMap = existingStops.stream()
             .collect(Collectors.toMap(TripStop::getId, stop -> stop));
             
-        int visitOrder = 0;
+        // Standardize 1-based visitOrder matching TimelineService.addStop and reorderStops
+        int visitOrder = 1;
         for (BatchUpdateStopRequest stopReq : dayReq.getStops()) {
             UUID stopId = null;
             try { stopId = UUID.fromString(stopReq.getId()); }
@@ -253,8 +262,18 @@ public class ItineraryService {
             if (stopId != null && existingStopMap.containsKey(stopId)) {
                 stopToSave = existingStopMap.get(stopId);
             } else if (stopId != null) {
-                // Stop might have been moved from another day! We need to fetch it globally.
-                stopToSave = stopRepository.findById(stopId).orElse(new TripStop());
+                // Stop might have been moved from another day in THIS itinerary; verify ownership to prevent cross-trip IDOR
+                java.util.Optional<TripStop> foundOpt = stopRepository.findById(stopId);
+                if (foundOpt.isPresent()) {
+                    TripStop found = foundOpt.get();
+                    if (!found.getItineraryDay().getItinerary().getId().equals(itineraryId)) {
+                        throw new AccessDeniedException(
+                            "Stop " + stopId + " does not belong to itinerary " + itineraryId);
+                    }
+                    stopToSave = found;
+                } else {
+                    stopToSave = new TripStop();
+                }
             } else {
                 stopToSave = new TripStop();
             }

@@ -26,6 +26,18 @@ public class LocationGrpcServiceImpl extends LocationGrpcServiceGrpc.LocationGrp
     this.placeService = placeService;
   }
 
+  private PlaceInfo toPlaceInfo(Place place) {
+    return PlaceInfo.newBuilder()
+        .setGooglePlaceId(place.getGooglePlaceId())
+        .setName(place.getName())
+        .setFormattedAddress(place.getFormattedAddress() != null ? place.getFormattedAddress() : "")
+        .setLatitude(place.getLatitude())
+        .setLongitude(place.getLongitude())
+        .setPhotoReference(place.getPhotoReference() != null ? place.getPhotoReference() : "")
+        .setPlaceTypes(place.getPlaceTypes() != null ? place.getPlaceTypes() : "")
+        .build();
+  }
+
   @Override
   public void getPlacesBatch(GetPlacesBatchRequest request, StreamObserver<GetPlacesBatchResponse> responseObserver) {
     log.info("[gRPC Server] Received batch request for {} places", request.getGooglePlaceIdsCount());
@@ -39,17 +51,7 @@ public class LocationGrpcServiceImpl extends LocationGrpcServiceGrpc.LocationGrp
       GetPlacesBatchResponse.Builder responseBuilder = GetPlacesBatchResponse.newBuilder();
 
       for (Place place : places) {
-        PlaceInfo info = PlaceInfo.newBuilder()
-            .setGooglePlaceId(place.getGooglePlaceId())
-            .setName(place.getName())
-            .setFormattedAddress(place.getFormattedAddress() != null ? place.getFormattedAddress() : "")
-            .setLatitude(place.getLatitude())
-            .setLongitude(place.getLongitude())
-            .setPhotoReference(place.getPhotoReference() != null ? place.getPhotoReference() : "")
-            .setPlaceTypes(place.getPlaceTypes() != null ? place.getPlaceTypes() : "")
-            .build();
-
-        responseBuilder.putPlaces(place.getGooglePlaceId(), info);
+        responseBuilder.putPlaces(place.getGooglePlaceId(), toPlaceInfo(place));
       }
 
       // 3. Send response back to the client
@@ -73,21 +75,18 @@ public class LocationGrpcServiceImpl extends LocationGrpcServiceGrpc.LocationGrp
     String placeId = request.getGooglePlaceId();
     log.info("[gRPC Server] Received addLocation request for placeId: {}", placeId);
 
+    if (placeId == null || placeId.isBlank()) {
+      responseObserver.onError(io.grpc.Status.INVALID_ARGUMENT
+          .withDescription("google_place_id must not be blank")
+          .asRuntimeException());
+      return;
+    }
+
     try {
       Place place = placeService.addPlace(placeId);
-      
-      PlaceInfo info = PlaceInfo.newBuilder()
-          .setGooglePlaceId(place.getGooglePlaceId())
-          .setName(place.getName())
-          .setFormattedAddress(place.getFormattedAddress() != null ? place.getFormattedAddress() : "")
-          .setLatitude(place.getLatitude())
-          .setLongitude(place.getLongitude())
-          .setPhotoReference(place.getPhotoReference() != null ? place.getPhotoReference() : "")
-          .setPlaceTypes(place.getPlaceTypes() != null ? place.getPlaceTypes() : "")
-          .build();
-          
+
       AddLocationResponse response = AddLocationResponse.newBuilder()
-          .setPlace(info)
+          .setPlace(toPlaceInfo(place))
           .build();
           
       responseObserver.onNext(response);

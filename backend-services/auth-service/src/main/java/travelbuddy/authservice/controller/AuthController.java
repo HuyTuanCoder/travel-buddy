@@ -1,5 +1,6 @@
 package travelbuddy.authservice.controller;
 
+import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -22,13 +23,13 @@ public class AuthController {
   }
 
   @PostMapping("/register")
-  public ResponseEntity<AuthResponse> register(@RequestBody RegisterRequest request) {
+  public ResponseEntity<AuthResponse> register(@Valid @RequestBody RegisterRequest request) {
     // We return a 201 Created status for new resources
     return new ResponseEntity<>(authService.register(request), HttpStatus.CREATED);
   }
 
   @PostMapping("/login")
-  public ResponseEntity<AuthResponse> login(@RequestBody LoginRequest request) {
+  public ResponseEntity<AuthResponse> login(@Valid @RequestBody LoginRequest request) {
     // We return a standard 200 OK for successful logins
     return ResponseEntity.ok(authService.login(request));
   }

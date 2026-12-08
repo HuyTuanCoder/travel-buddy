@@ -232,7 +232,7 @@ public class TimelineService {
     // Wait, let's just do a simple shift if needed. 
     if (request.getTargetVisitOrder() != null) {
         List<TripStop> otherStops = stopRepository.findByItineraryDayIdOrderByVisitOrderAsc(targetDay.getId());
-        int currentOrder = 0;
+        int currentOrder = 1;
         for (TripStop other : otherStops) {
             if (!other.getId().equals(savedStop.getId())) {
                 if (currentOrder == finalVisitOrder) currentOrder++;
@@ -315,6 +315,10 @@ public class TimelineService {
 
     accessGuard.verifyEditPermission(itineraryId, userId);
 
+    if (request.getDayA().equals(request.getDayB())) {
+      return;
+    }
+
     List<ItineraryDay> days = dayRepository.findByItineraryIdOrderByDayNumberAsc(itineraryId);
     
     ItineraryDay day1 = days.stream().filter(d -> d.getDayNumber().equals(request.getDayA())).findFirst()
@@ -323,10 +327,15 @@ public class TimelineService {
     ItineraryDay day2 = days.stream().filter(d -> d.getDayNumber().equals(request.getDayB())).findFirst()
         .orElseThrow(() -> new InvalidRequestException("Day number not found: " + request.getDayB()));
 
-    Integer temp = day1.getDayNumber();
-    day1.setDayNumber(day2.getDayNumber());
-    day2.setDayNumber(temp);
+    Integer origDay1 = day1.getDayNumber();
+    Integer origDay2 = day2.getDayNumber();
 
+    // Two-phase negative offset prevents UNIQUE(itinerary_id, day_number) constraint collisions
+    day1.setDayNumber(-Math.abs(origDay1) - 1000);
+    dayRepository.saveAndFlush(day1);
+
+    day1.setDayNumber(origDay2);
+    day2.setDayNumber(origDay1);
     dayRepository.saveAll(List.of(day1, day2));
     
     log.info("[swapDays] <<< Output: day {} and day {} swapped", request.getDayA(), request.getDayB());

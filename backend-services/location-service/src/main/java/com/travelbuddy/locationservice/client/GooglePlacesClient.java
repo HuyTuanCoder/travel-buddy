@@ -5,6 +5,7 @@ import tools.jackson.databind.ObjectMapper;
 import com.travelbuddy.locationservice.exception.GooglePlacesApiException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
@@ -31,8 +32,20 @@ public class GooglePlacesClient {
   private final ObjectMapper objectMapper;
   private final String apiKey;
 
+  @Autowired
   public GooglePlacesClient(@Value("${google.maps.api-key}") String apiKey) {
-    this.restClient = RestClient.create();
+    this(apiKey, RestClient.builder());
+  }
+
+  /**
+   * Package-private constructor allowing unit tests to inject a {@link RestClient.Builder}
+   * bound to {@code MockRestServiceServer}.
+   *
+   * @param apiKey            Google Maps API key injected from configuration.
+   * @param restClientBuilder Pre-configured builder used to construct the {@link RestClient}.
+   */
+  GooglePlacesClient(String apiKey, RestClient.Builder restClientBuilder) {
+    this.restClient = restClientBuilder.build();
     this.objectMapper = new ObjectMapper();
     this.apiKey = apiKey;
   }

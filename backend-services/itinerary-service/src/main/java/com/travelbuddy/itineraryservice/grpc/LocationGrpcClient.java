@@ -22,6 +22,18 @@ public class LocationGrpcClient {
   @GrpcClient("location-service")
   private LocationGrpcServiceGrpc.LocationGrpcServiceBlockingStub locationStub;
 
+  /** Default constructor for Spring gRPC client field injection. */
+  public LocationGrpcClient() {}
+
+  /**
+   * Package-private constructor for deterministic in-process gRPC unit testing.
+   *
+   * @param locationStub Blocking gRPC stub wired to an {@code InProcessChannelBuilder}.
+   */
+  LocationGrpcClient(LocationGrpcServiceGrpc.LocationGrpcServiceBlockingStub locationStub) {
+    this.locationStub = locationStub;
+  }
+
   /**
    * Batch fetches place information from the Location Service via gRPC.
    *
