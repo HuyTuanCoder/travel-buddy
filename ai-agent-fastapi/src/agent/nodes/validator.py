@@ -4,7 +4,13 @@ from src.schemas.agent import AgentState
 from src.core.error_handlers import node_error_boundary
 import json
 
-def _check_time_overlap(itinerary_draft: dict, day_number: int, arrival_time: str, departure_time: str) -> str:
+def _check_time_overlap(
+    itinerary_draft: dict,
+    day_number: int,
+    arrival_time: str,
+    departure_time: str,
+    exclude_place_id: str | None = None,
+) -> str:
     if not itinerary_draft or not isinstance(itinerary_draft, dict):
         return ""
     if not arrival_time or not departure_time:
@@ -16,6 +22,10 @@ def _check_time_overlap(itinerary_draft: dict, day_number: int, arrival_time: st
         return ""
         
     for stop in target_day.get("stops", []):
+        if stop.get("isDraftDeleted"):
+            continue
+        if exclude_place_id and stop.get("googlePlaceId") == exclude_place_id:
+            continue
         existing_arr = stop.get("arrivalTime")
         existing_dep = stop.get("departureTime")
         if not existing_arr or not existing_dep:
@@ -42,7 +52,17 @@ def validate_tool_call(state: AgentState):
     has_error = False
     
     # Import schemas locally to avoid circular imports if any
-    from src.agent.tools.draft import DraftAddStopArgs, DraftUpdateStopArgs, DraftMoveStopArgs, DraftAddDayArgs, DraftRemoveDayArgs, DraftRemoveStopArgs
+    from src.agent.tools.draft import (
+        DraftAddDayArgs,
+        DraftAddStopArgs,
+        DraftMoveStopArgs,
+        DraftRemoveDayArgs,
+        DraftRemoveStopArgs,
+        DraftRestoreDayArgs,
+        DraftRestoreStopArgs,
+        DraftSwapDaysArgs,
+        DraftUpdateStopArgs,
+    )
     
     schema_map = {
         "draft_add_stop": DraftAddStopArgs,
@@ -50,7 +70,10 @@ def validate_tool_call(state: AgentState):
         "draft_move_stop": DraftMoveStopArgs,
         "draft_add_day": DraftAddDayArgs,
         "draft_remove_day": DraftRemoveDayArgs,
-        "draft_remove_stop": DraftRemoveStopArgs
+        "draft_remove_stop": DraftRemoveStopArgs,
+        "draft_restore_day": DraftRestoreDayArgs,
+        "draft_restore_stop": DraftRestoreStopArgs,
+        "draft_swap_days": DraftSwapDaysArgs,
     }
     
     itinerary_draft = state.get("itinerary_draft", {})
@@ -77,7 +100,18 @@ def validate_tool_call(state: AgentState):
                 if arr >= dep:
                     error_msg = "arrival_time must be strictly before departure_time."
                 else:
-                    overlap = _check_time_overlap(itinerary_draft, day, arr, dep)
+                    exclude_id = (
+                        tool_args.get("google_place_id")
+                        if tool_name == "draft_update_stop"
+                        else None
+                    )
+                    overlap = _check_time_overlap(
+                        itinerary_draft,
+                        day,
+                        arr,
+                        dep,
+                        exclude_place_id=exclude_id,
+                    )
                     if overlap:
                         error_msg = overlap
 

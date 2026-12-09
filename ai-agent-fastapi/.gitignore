@@ -1,4 +1,7 @@
 .venv
+.pytest_cache/
+.coverage
+htmlcov/
 
 # Python runtime
 __pycache__/

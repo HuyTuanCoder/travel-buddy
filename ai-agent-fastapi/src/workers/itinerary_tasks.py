@@ -7,7 +7,6 @@ from src.core.database import AsyncSessionLocal
 import structlog
 import redis.asyncio as redis
 from celery import shared_task
-from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 
 from src.agent.graph import build_graph
 from src.core.database import DATABASE_URL
@@ -30,6 +29,8 @@ async def _run_chat(trip_id: str, message: str, user_id: str, correlation_id: st
     log.info("Starting AI chat task")
     
     await streamer.stream_thought("AI is processing your request...")
+
+    from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 
     conn_string = DATABASE_URL.replace("+asyncpg", "")
     async with AsyncPostgresSaver.from_conn_string(conn_string) as checkpointer:

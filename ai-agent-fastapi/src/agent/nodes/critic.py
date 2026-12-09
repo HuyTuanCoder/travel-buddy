@@ -130,7 +130,7 @@ async def evaluate_itinerary(state: AgentState, config: RunnableConfig):
                 drop_commands.append(RemoveMessage(id=messages[-1].id))
         
         return {
-            "critic_feedback": f"CRITIC REJECTION: {evaluation.feedback}",
+            "critic_feedback": f"CRITIC REJECTION: {feedback}",
             "retry_count": retry_count + 1,
             "messages": drop_commands # This physically deletes the bad AI response
         }

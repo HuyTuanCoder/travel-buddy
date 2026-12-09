@@ -53,7 +53,17 @@ async def call_executor(state: AgentState, config: RunnableConfig):
     recent_tools.reverse() # Process in chronological order
     
     for tool_msg in recent_tools:
-        if tool_msg.name in ["draft_add_stop", "draft_remove_stop", "draft_update_stop", "draft_move_stop", "draft_add_day", "draft_remove_day"]:
+        if tool_msg.name in [
+            "draft_add_stop",
+            "draft_remove_stop",
+            "draft_update_stop",
+            "draft_move_stop",
+            "draft_add_day",
+            "draft_remove_day",
+            "draft_restore_day",
+            "draft_restore_stop",
+            "draft_swap_days",
+        ]:
             content_str = str(tool_msg.content)
             # If the tool failed validation or crashed, it returns a [System] string. Skip parsing.
             if content_str.startswith("[System]") or content_str.startswith("Error:"):
@@ -138,6 +148,32 @@ async def call_executor(state: AgentState, config: RunnableConfig):
                             new_day["stops"].insert(new_order, target_stop)
                         else:
                             new_day.setdefault("stops", []).append(target_stop)
+
+            elif action == "restore_day":
+                day_num = action_data.get("day_number")
+                day = next((d for d in itinerary_draft["days"] if d.get("dayNumber") == day_num), None)
+                if day is not None:
+                    day["isDraftDeleted"] = False
+
+            elif action == "restore_stop":
+                day_num = action_data.get("day_number")
+                place_id = action_data.get("google_place_id")
+                day = next((d for d in itinerary_draft["days"] if d.get("dayNumber") == day_num), None)
+                if day is not None:
+                    target_stop = next(
+                        (s for s in day.get("stops", []) if s.get("googlePlaceId") == place_id),
+                        None,
+                    )
+                    if target_stop is not None:
+                        target_stop["isDraftDeleted"] = False
+
+            elif action == "swap_days":
+                day_a_num = action_data.get("day_a")
+                day_b_num = action_data.get("day_b")
+                day_a = next((d for d in itinerary_draft["days"] if d.get("dayNumber") == day_a_num), None)
+                day_b = next((d for d in itinerary_draft["days"] if d.get("dayNumber") == day_b_num), None)
+                if day_a is not None and day_b is not None:
+                    day_a["dayNumber"], day_b["dayNumber"] = day_b_num, day_a_num
     
     # Construct a static System Prompt for identity
     sys_msg = SystemMessage(content="""You are an AI Travel Agent Executor.

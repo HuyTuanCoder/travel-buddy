@@ -41,9 +41,9 @@ async def inject_memories(state: AgentState, config: RunnableConfig):
     logger.info("Embedding latest user query for RAG...")
     vector = embed_text(query_text)
     
-    # Search long-term memory
+    # Search long-term memory (scoped so TEMPORARY facts stay isolated to the active trip)
     logger.info(f"Searching Qdrant for memories related to: {query_text[:50]}...")
-    memories = search_memories(vector, user_id=user_id, limit=5)
+    memories = search_memories(vector, user_id=user_id, trip_id=thread_id or None, limit=5)
     
     if memories:
         # Format the memories into a system prompt

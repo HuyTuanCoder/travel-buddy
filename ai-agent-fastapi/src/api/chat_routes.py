@@ -1,8 +1,9 @@
 import json
 import asyncio
 import os
+import uuid
 from typing import Optional
-from fastapi import APIRouter, Header, Request
+from fastapi import APIRouter, Header, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 import redis.asyncio as redis
@@ -26,6 +27,17 @@ class ApproveRequest(BaseModel):
 class FinalizeRequest(BaseModel):
     trip_id: str
 
+def _require_valid_user_id(x_user_id: Optional[str]) -> str:
+    """Validate X-User-Id as a non-empty UUID so Celery DB writes never fail with ValueError."""
+    if not x_user_id or not x_user_id.strip():
+        raise HTTPException(status_code=401, detail="Missing X-User-Id header.")
+    try:
+        uuid.UUID(x_user_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid X-User-Id format. Must be a valid UUID.")
+    return x_user_id
+
+
 @router.post("/chat", status_code=202)
 async def chat_endpoint(
     request: ChatRequest,
@@ -36,11 +48,12 @@ async def chat_endpoint(
     Offloads the chat request to RabbitMQ via Celery and returns immediately.
     We leverage the Spring API Gateway injected headers for distributed tracing/auth.
     """
+    user_id = _require_valid_user_id(x_user_id)
     process_chat_message.delay(
         trip_id=request.trip_id,
         message=request.message,
         itinerary_draft=request.itinerary_draft,
-        user_id=x_user_id or "anonymous",
+        user_id=user_id,
         correlation_id=x_correlation_id or "none"
     )
     return {"status": "accepted", "message": "Task queued for processing."}
@@ -56,6 +69,7 @@ async def finalize_endpoint(
     Called when the user navigates away from the trip view.
     Forces an immediate background extraction of the unevicted chat history for this trip.
     """
+    user_id = _require_valid_user_id(x_user_id)
     from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
     from src.core.database import DATABASE_URL
     from src.workers.memory_tasks import process_evicted_memory
@@ -68,7 +82,6 @@ async def finalize_endpoint(
         if state_tuple and state_tuple.checkpoint:
             messages = state_tuple.checkpoint["channel_values"].get("messages", [])
             texts_to_extract = [msg.content for msg in messages if isinstance(msg.content, str)]
-            user_id = x_user_id or "anonymous"
             if texts_to_extract:
                 process_evicted_memory.delay(texts_to_extract, user_id, request.trip_id)
                 

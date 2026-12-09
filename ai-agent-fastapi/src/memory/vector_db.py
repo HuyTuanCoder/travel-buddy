@@ -35,16 +35,17 @@ def get_qdrant_client() -> QdrantClient:
 
 def upsert_fact(fact: ExtractedFact, user_id: str, trip_id: str, vector: list[float]):
     """
-    Overwrites structured facts using a deterministic UUID to prevent hallucinated duplicates.
+    Overwrites structured facts using a deterministic UUID keyed by topic to prevent duplicates
+    without clobbering distinct facts in the same category.
     """
     client = get_qdrant_client()
+    normalized_topic = fact.topic.strip().lower()
     
-    # Deterministic UUID generation: hash of (user_id + category) for PERMANENT facts
-    # For TEMPORARY facts, we hash (trip_id + category)
+    # Include normalized topic so distinct dietary/budget constraints do not overwrite one another
     if fact.permanence.value == "PERMANENT":
-        hash_string = f"user_{user_id}_category_{fact.category.value}"
+        hash_string = f"user_{user_id}_category_{fact.category.value}_topic_{normalized_topic}"
     else:
-        hash_string = f"trip_{trip_id}_category_{fact.category.value}"
+        hash_string = f"trip_{trip_id}_category_{fact.category.value}_topic_{normalized_topic}"
         
     # Generate UUID5 based on a custom namespace (using DNS as dummy namespace)
     point_id = str(uuid.uuid5(uuid.NAMESPACE_DNS, hash_string))
@@ -65,9 +66,15 @@ def upsert_fact(fact: ExtractedFact, user_id: str, trip_id: str, vector: list[fl
     )
     logger.info(f"Upserted fact {fact.category.value} into Qdrant point {point_id}")
 
-def search_memories(query_vector: list[float], user_id: str, limit: int = 5, time_range_days: int = None) -> list[dict]:
+def search_memories(
+    query_vector: list[float],
+    user_id: str,
+    limit: int = 5,
+    time_range_days: int = None,
+    trip_id: str = None,
+) -> list[dict]:
     """
-    Performs pure semantic text embedding search across unstructured memories, with optional temporal range filtering.
+    Performs semantic vector search across memories while isolating TEMPORARY facts per trip_id.
     """
     client = get_qdrant_client()
     
@@ -77,6 +84,30 @@ def search_memories(query_vector: list[float], user_id: str, limit: int = 5, tim
             match=MatchValue(value=user_id)
         )
     ]
+
+    if trip_id:
+        must_conditions.append(
+            Filter(
+                should=[
+                    FieldCondition(
+                        key="permanence",
+                        match=MatchValue(value="PERMANENT"),
+                    ),
+                    Filter(
+                        must=[
+                            FieldCondition(
+                                key="permanence",
+                                match=MatchValue(value="TEMPORARY"),
+                            ),
+                            FieldCondition(
+                                key="trip_id",
+                                match=MatchValue(value=trip_id),
+                            ),
+                        ]
+                    ),
+                ]
+            )
+        )
     
     if time_range_days is not None and time_range_days > 0:
         cutoff_time = time.time() - (time_range_days * 86400)

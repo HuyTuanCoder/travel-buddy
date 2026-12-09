@@ -1,8 +1,14 @@
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Optional
+
 from langgraph.graph import StateGraph, START, END
 from langgraph.prebuilt import ToolNode
-from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langchain_core.messages import RemoveMessage
 import logging
+
+if TYPE_CHECKING:
+    from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 
 from src.schemas.agent import AgentState
 from src.agent.nodes.llm_node import call_executor
@@ -73,31 +79,38 @@ async def memory_manager(state: AgentState, config: RunnableConfig):
     Evicts oldest messages based on Token Count to prevent parallel tool calls from wiping history.
     """
     messages = state.get("messages", [])
-    
-    # 1 token ~= 4 chars roughly
-    total_chars = sum(len(str(msg.content)) for msg in messages if msg.content)
+    if not messages:
+        return {"messages": []}
+
+    # Exclude the leading SystemMessage so prompt size does not trigger premature eviction loops
+    start_idx = 1 if messages[0].type == "system" else 0
+
+    # 1 token ~= 4 chars roughly across conversational/tool messages only
+    total_chars = sum(len(str(msg.content)) for msg in messages[start_idx:] if msg.content)
     estimated_tokens = total_chars // 4
-    
+
     if estimated_tokens <= 4000:
         return {"messages": []}
-        
+
     logger.info(f"Context window exceeded 4000 tokens (est: {estimated_tokens}). Sweeping older messages.")
-    
-    # Keep the system prompt (index 0) and the most recent ~2000 tokens
-    start_idx = 1 if messages[0].type == "system" else 0
-    
-    # Find how many messages to drop from the front to bring tokens down
+
+    # Find how many messages to drop from the front to bring tokens down to ~2000
     chars_to_drop = (estimated_tokens - 2000) * 4
     dropped_chars = 0
     num_to_drop = 0
-    
+
     for i in range(start_idx, len(messages)):
         if dropped_chars >= chars_to_drop:
             break
         dropped_chars += len(str(messages[i].content)) if messages[i].content else 0
         num_to_drop += 1
-        
-    messages_to_drop = messages[start_idx : start_idx + num_to_drop]
+
+    drop_end = start_idx + num_to_drop
+    # Extend cutoff past any trailing ToolMessages so a dropped AIMessage(tool_calls) never orphans results
+    while drop_end < len(messages) and getattr(messages[drop_end], "type", None) == "tool":
+        drop_end += 1
+
+    messages_to_drop = messages[start_idx:drop_end]
     drop_commands = [RemoveMessage(id=msg.id) for msg in messages_to_drop if msg.id]
     
     # --- Tier 0.5: Narrative Summarizer ---
@@ -137,7 +150,7 @@ Output: The user is planning a trip to Tokyo and wants to visit a museum. The ag
 
 Return ONLY the updated paragraph.
 """
-        new_summary = llm.invoke(prompt).content
+        new_summary = (await llm.ainvoke(prompt)).content
             
     # Send texts to Celery for Tier 2 Delta Extraction
     texts_to_extract = [msg.content for msg in messages_to_drop if isinstance(msg.content, str)]
@@ -154,7 +167,7 @@ Return ONLY the updated paragraph.
         
     return {"messages": drop_commands, "running_summary": new_summary}
 
-def build_graph(checkpointer: AsyncPostgresSaver = None):
+def build_graph(checkpointer: Optional[AsyncPostgresSaver] = None):
     # initial graph with specific state (memory)
     builder = StateGraph(AgentState)
 
