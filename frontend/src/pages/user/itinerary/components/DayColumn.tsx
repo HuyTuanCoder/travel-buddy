@@ -18,7 +18,7 @@ import type {
 interface DayColumnProps {
   day: ItineraryDayResponse
   onRemoveDay: (dayId: string) => void
-  onAddStop: (dayId: string, payload: AddStopRequest) => void
+  onAddStop: (dayId: string, payload: AddStopRequest, placeName?: string) => void
   onUpdateStop: (stopId: string, payload: UpdateStopRequest) => void
   onRemoveStop: (stopId: string) => void
   isAddStopOpen: boolean
@@ -117,37 +117,37 @@ export default function DayColumn({
 
       {/* --- Stops list --- */}
       <div className="flex-1 overflow-y-auto custom-scrollbar pr-2 -mr-2">
-        {day.stops.length === 0 && !isAddStopOpen ? (
-          <p className="text-sm text-slate-400 italic py-4 text-center">
-            No stops yet. Click "+ Stop" to add one.
-          </p>
-        ) : (
-          <Droppable droppableId={day.id}>
-            {(provided: any) => (
-              <div
-                className="space-y-3 pb-4"
-                ref={provided.innerRef}
-                {...provided.droppableProps}
-              >
-                {day.stops.map((stop, index) => (
-                  <StopCard
-                    key={stop.id}
-                    stop={stop}
-                    index={index}
-                    onUpdate={onUpdateStop}
-                    onRemove={onRemoveStop}
-                    onRestore={onRestoreStop}
-                    onHardRemove={onHardRemoveStop}
-                    isDraft={!!modifiedStops[stop.id]}
-                    isDraftMode={isDraftMode}
-                    isAiModified={modifiedStops[stop.id]?.isAiModified}
-                  />
-                ))}
-                {provided.placeholder}
-              </div>
-            )}
-          </Droppable>
-        )}
+        {/* The drop area exists even with no stops, so one can be dragged onto an empty day */}
+        <Droppable droppableId={day.id}>
+          {(provided: any) => (
+            <div
+              className="space-y-3 pb-4 min-h-12"
+              ref={provided.innerRef}
+              {...provided.droppableProps}
+            >
+              {day.stops.length === 0 && !isAddStopOpen && (
+                <p className="text-sm text-slate-400 italic py-4 text-center">
+                  No stops yet. Click "+ Stop" to add one.
+                </p>
+              )}
+              {day.stops.map((stop, index) => (
+                <StopCard
+                  key={stop.id}
+                  stop={stop}
+                  index={index}
+                  onUpdate={onUpdateStop}
+                  onRemove={onRemoveStop}
+                  onRestore={onRestoreStop}
+                  onHardRemove={onHardRemoveStop}
+                  isDraft={!!modifiedStops[stop.id]}
+                  isDraftMode={isDraftMode}
+                  isAiModified={modifiedStops[stop.id]?.isAiModified}
+                />
+              ))}
+              {provided.placeholder}
+            </div>
+          )}
+        </Droppable>
 
         {/* --- Inline add stop form --- */}
         {isAddStopOpen && (

@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useMemo } from 'react'
 import { Map, AdvancedMarker, Pin, useMap } from '@vis.gl/react-google-maps'
 import type { ItineraryDetailResponse } from '@/types/itineraryTypes'
 
@@ -8,15 +8,20 @@ interface TripMapVisualizerProps {
 
 export default function TripMapVisualizer({ itinerary }: TripMapVisualizerProps) {
   // Extract all stops that have valid coordinates
-  const stopsWithCoords = itinerary.days
-    .flatMap((day) => day.stops)
-    .filter(
-      (stop) =>
-        stop.latitude !== undefined &&
-        stop.latitude !== null &&
-        stop.longitude !== undefined &&
-        stop.longitude !== null
-    )
+  // Memoized so the view is only refitted when stops change, not on every re-render of the page
+  const stopsWithCoords = useMemo(
+    () =>
+      itinerary.days
+        .flatMap((day) => day.stops)
+        .filter(
+          (stop) =>
+            stop.latitude !== undefined &&
+            stop.latitude !== null &&
+            stop.longitude !== undefined &&
+            stop.longitude !== null
+        ),
+    [itinerary.days],
+  )
 
   const defaultCenter =
     stopsWithCoords.length > 0

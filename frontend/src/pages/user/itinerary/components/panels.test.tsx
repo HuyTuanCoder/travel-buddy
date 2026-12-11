@@ -1,0 +1,107 @@
+import { act, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import api from '@/services/api'
+import { serveTrip } from '@/test/apiMock'
+import { FakeEventSource, installFakeStream } from '@/test/fakeEventSource'
+import { makeMembers } from '@/test/fixtures'
+import { useAIChat } from '../hooks/useAIChat'
+import AIChatPanel from './AIChatPanel'
+import MemberPanel from './MemberPanel'
+
+vi.mock('@/services/api', () => ({ default: { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() } }))
+
+describe('member panel', () => {
+  function renderPanel() {
+    const handlers = { onInvite: vi.fn(), onRemoveMember: vi.fn(), onUpdateRole: vi.fn(), onTransferOwnership: vi.fn() }
+    render(<MemberPanel members={makeMembers()} {...handlers} />)
+    return { ...handlers, user: userEvent.setup() }
+  }
+
+  it('lists members and pending invitations, with no remove button for the owner', () => {
+    renderPanel()
+    expect(screen.getByText('owner-1')).toBeTruthy()
+    expect(screen.getByText('pending-1')).toBeTruthy()
+    expect(screen.getAllByRole('button', { name: '✕' })).toHaveLength(1)
+  })
+
+  it('invites with the trimmed id, ignoring a blank one', async () => {
+    const { onInvite, user } = renderPanel()
+    const input = screen.getByPlaceholderText('User ID')
+    await user.type(input, '   ')
+    await user.click(screen.getByRole('button', { name: 'Send invite' }))
+    expect(onInvite).not.toHaveBeenCalled()
+    await user.clear(input)
+    await user.type(input, ' friend ')
+    await user.click(screen.getByRole('button', { name: 'Send invite' }))
+    expect(onInvite).toHaveBeenCalledWith('friend', 'VIEWER')
+  })
+
+  it('changes a role', async () => {
+    const { onUpdateRole, user } = renderPanel()
+    await user.selectOptions(screen.getByDisplayValue('EDITOR'), 'VIEWER')
+    expect(onUpdateRole).toHaveBeenCalledWith('editor-1', 'VIEWER')
+  })
+
+  it('removes or promotes only after confirmation', async () => {
+    const confirm = vi.fn().mockReturnValue(false)
+    vi.stubGlobal('confirm', confirm)
+    const { onRemoveMember, onTransferOwnership, user } = renderPanel()
+    const press = async () => {
+      await user.click(screen.getByRole('button', { name: '✕' }))
+      await user.click(screen.getByRole('button', { name: 'Make Owner' }))
+    }
+    await press()
+    expect(onRemoveMember).not.toHaveBeenCalled()
+    expect(onTransferOwnership).not.toHaveBeenCalled()
+    confirm.mockReturnValue(true)
+    await press()
+    expect(onRemoveMember).toHaveBeenCalledWith('editor-1')
+    expect(onTransferOwnership).toHaveBeenCalledWith('editor-1')
+  })
+})
+
+describe('AI chat panel', () => {
+  let mock: ReturnType<typeof serveTrip>
+
+  beforeEach(() => {
+    vi.resetAllMocks()
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    Element.prototype.scrollIntoView = vi.fn()
+    mock = serveTrip(api)
+    installFakeStream()
+  })
+
+  // The page owns the chat connection and hands it to the panel
+  function Chat() {
+    const chat = useAIChat('trip-1')
+    return <AIChatPanel chat={chat} workspaceDraft={{ days: [] }} modifiedStops={{}} isDraftMode={false} />
+  }
+
+  async function renderChat() {
+    render(<Chat />)
+    await act(async () => {})
+    return { user: userEvent.setup(), box: screen.getByRole<HTMLTextAreaElement>('textbox') }
+  }
+
+  it('greets an empty chat, sends on Enter and keeps Shift+Enter as a new line', async () => {
+    const { user, box } = await renderChat()
+    expect(screen.getByText(/I can help you brainstorm/)).toBeTruthy()
+    await user.type(box, 'line one{Shift>}{Enter}{/Shift}line two')
+    expect(mock.post).not.toHaveBeenCalled()
+    await user.type(box, '{Enter}')
+    expect(mock.post.mock.calls[0][1].message).toBe('line one\nline two')
+    expect(box.value).toBe('')
+  })
+
+  it('shows the reasoning and locks the box while the AI works', async () => {
+    const { box } = await renderChat()
+    act(() => FakeEventSource.latest.emit('thought', 'Searching places'))
+    expect(screen.getByText(/Searching places/)).toBeTruthy()
+    expect(box.disabled).toBe(true)
+    act(() => FakeEventSource.latest.emit('token', '**Done**'))
+    act(() => FakeEventSource.latest.emit('done'))
+    expect(screen.getByText('Done').tagName).toBe('STRONG')
+    expect(box.disabled).toBe(false)
+  })
+})

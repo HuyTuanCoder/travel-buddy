@@ -19,12 +19,15 @@ import MemberPanel from './components/MemberPanel'
 import TripMapVisualizer from './components/TripMapVisualizer'
 import VerticalSidebar from './components/VerticalSidebar'
 import AIChatPanel from './components/AIChatPanel'
+import { useAIChat } from './hooks/useAIChat'
 // ==================== Status badge styles (same as TripCard) ====================
 
 const statusStyles: Record<string, string> = {
   DRAFT: 'bg-slate-100 text-slate-600 border-slate-200',
-  ACTIVE: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-  ARCHIVED: 'bg-amber-50 text-amber-700 border-amber-200',
+  UPCOMING: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  ONGOING: 'bg-blue-50 text-blue-700 border-blue-200',
+  COMPLETED: 'bg-amber-50 text-amber-700 border-amber-200',
+  CANCELLED: 'bg-red-50 text-red-600 border-red-200',
 }
 
 // ==================== Page ====================
@@ -39,6 +42,7 @@ export default function ItineraryDetailPage() {
     isDraftMode,
     toggleDraftMode,
     modifiedStops,
+    hasUnsavedChanges,
     members,
     isLoading,
     error,
@@ -61,6 +65,9 @@ export default function ItineraryDetailPage() {
     handleUpdateMemberRole,
     handleTransferOwnership,
   } = useItineraryDetailLogic(id!)
+
+  // Held here, not in the chat panel, so closing the panel does not drop the stream and the AI's changes
+  const chat = useAIChat(id!, { onDraftReceived: dispatchDraftActions })
 
   const [activeTab, setActiveTab] = useState<string>('')
   
@@ -117,6 +124,7 @@ export default function ItineraryDetailPage() {
   }
 
   const displayItinerary = draftItinerary || itinerary
+  const isArchivable = displayItinerary?.status === 'UPCOMING' || displayItinerary?.status === 'ONGOING'
 
   // --- Loading state ---
   if (isLoading) {
@@ -192,6 +200,8 @@ export default function ItineraryDetailPage() {
               className={isDraftMode ? "bg-blue-600 hover:bg-blue-700 text-white" : "border-slate-300 text-slate-700 hover:bg-slate-100"}
               size="sm"
               onClick={() => toggleDraftMode()}
+              disabled={isDraftMode && hasUnsavedChanges}
+              title={isDraftMode && hasUnsavedChanges ? 'Save or discard your changes to leave Draft Mode' : undefined}
             >
               <div className={`w-2 h-2 rounded-full mr-2 ${isDraftMode ? 'bg-green-400' : 'bg-slate-400'}`}></div>
               Draft Mode: {isDraftMode ? 'ON' : 'OFF'}
@@ -200,12 +210,10 @@ export default function ItineraryDetailPage() {
               variant="outline"
               size="sm"
               onClick={() =>
-                handleUpdateItinerary({
-                  status: displayItinerary.status === 'ACTIVE' ? 'ARCHIVED' : 'ACTIVE',
-                })
+                handleUpdateItinerary({ status: isArchivable ? 'COMPLETED' : 'UPCOMING' })
               }
             >
-              {displayItinerary.status === 'ACTIVE' ? 'Archive' : 'Activate'}
+              {isArchivable ? 'Archive' : 'Activate'}
             </Button>
             <Button
               variant="outline"
@@ -330,7 +338,7 @@ export default function ItineraryDetailPage() {
                     
                     {/* Actions: Save, Add Day & Collapse */}
                     <div className="flex items-center gap-2 shrink-0">
-                      {Object.keys(modifiedStops).length > 0 && (
+                      {hasUnsavedChanges && (
                         <div className="flex items-center gap-1 mr-2 border-r border-slate-200 pr-3 animate-in fade-in">
                           <button
                             onClick={handleDraftDiscard}
@@ -379,7 +387,11 @@ export default function ItineraryDetailPage() {
                                       day={day}
                                       modifiedStops={modifiedStops}
                                       onRemoveDay={handleRemoveDay}
-                                      onAddStop={(dayId, payload) => isDraftMode ? dispatchDraftActions([{ action: 'add', day_number: day.dayNumber, ...payload }]) : handleAddStop(dayId, payload)}
+                                      onAddStop={(dayId, payload, placeName) => {
+                                        if (!isDraftMode) return handleAddStop(dayId, payload)
+                                        dispatchDraftActions([{ action: 'add', day_number: day.dayNumber, name: placeName, ...payload }])
+                                        setAddStopDayId(null)
+                                      }}
                                       onUpdateStop={(stopId, payload) => isDraftMode ? dispatchDraftActions([{ action: 'update', id: stopId, day_number: day.dayNumber, ...payload }]) : handleUpdateStop(stopId, payload)}
                                       onRemoveStop={(stopId) => isDraftMode ? dispatchDraftActions([{ action: 'remove', id: stopId, day_number: day.dayNumber }]) : handleRemoveStop(stopId)}
                                       isDraftMode={isDraftMode}
@@ -443,13 +455,10 @@ export default function ItineraryDetailPage() {
                   className="h-full"
                 >
                   <AIChatPanel 
-                    tripId={id!} 
+                    chat={chat}
                     workspaceDraft={displayItinerary}
                     modifiedStops={modifiedStops}
                     isDraftMode={isDraftMode}
-                    onDraftReceived={(draftStops) => {
-                      dispatchDraftActions(draftStops);
-                    }}
                   />
                 </ResizablePanel>
             )}

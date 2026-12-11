@@ -1,4 +1,5 @@
-import React, { createContext, useContext, useState } from 'react'
+import React, { createContext, useContext, useEffect, useState } from 'react'
+import { SESSION_EXPIRED, clearStoredSession } from '@/utils/session'
 
 type AuthUser = {
   email: string
@@ -14,14 +15,23 @@ type AuthContextValue = {
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined)
 
+/** Browser storage can hold anything; a damaged entry must not stop the app from loading. */
+function readStoredUser(): AuthUser | null {
+  const raw = localStorage.getItem('auth_user')
+  if (!raw) return null
+  try {
+    return JSON.parse(raw) as AuthUser
+  } catch {
+    localStorage.removeItem('auth_user')
+    return null
+  }
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [accessToken, setAccessToken] = useState(
     localStorage.getItem('access_token'),
   )
-  const [user, setUser] = useState<AuthUser | null>(() => {
-    const raw = localStorage.getItem('auth_user')
-    return raw ? (JSON.parse(raw) as AuthUser) : null
-  })
+  const [user, setUser] = useState<AuthUser | null>(readStoredUser)
   const isAuthenticated = Boolean(accessToken)
 
   const setAuth = (token: string, nextUser: AuthUser) => {
@@ -32,11 +42,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }
 
   const clearAuth = () => {
-    localStorage.removeItem('access_token')
-    localStorage.removeItem('auth_user')
+    clearStoredSession()
     setAccessToken(null)
     setUser(null)
   }
+
+  // The API layer announces a rejected token; ProtectedRoute then sends the user to sign in again
+  useEffect(() => {
+    window.addEventListener(SESSION_EXPIRED, clearAuth)
+    return () => window.removeEventListener(SESSION_EXPIRED, clearAuth)
+  }, [])
 
   const value = {
     isAuthenticated,

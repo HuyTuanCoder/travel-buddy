@@ -8,12 +8,15 @@ import com.travelbuddy.itinerary.grpc.RemoveStopGrpcRequest;
 import com.travelbuddy.itinerary.grpc.StopTypeGrpc;
 import com.travelbuddy.itinerary.grpc.TripStopGrpcResponse;
 import com.travelbuddy.itinerary.grpc.UpdateStopGrpcRequest;
+import com.travelbuddy.itinerary.grpc.VerifyTripMembershipGrpcRequest;
 import com.travelbuddy.itineraryservice.dto.TripStopResponse;
 import com.travelbuddy.itineraryservice.exception.AccessDeniedException;
 import com.travelbuddy.itineraryservice.exception.ItineraryNotFoundException;
 import com.travelbuddy.itineraryservice.model.ItineraryDay;
 import com.travelbuddy.itineraryservice.model.StopType;
 import com.travelbuddy.itineraryservice.repository.ItineraryDayRepository;
+import com.travelbuddy.itineraryservice.model.ItineraryMember;
+import com.travelbuddy.itineraryservice.service.AccessGuard;
 import com.travelbuddy.itineraryservice.service.TimelineService;
 import io.grpc.ManagedChannel;
 import io.grpc.Server;
@@ -60,6 +63,9 @@ class ItineraryGrpcServiceImplTest {
   @Mock
   private ItineraryDayRepository dayRepository;
 
+  @Mock
+  private AccessGuard accessGuard;
+
   private Server server;
   private ManagedChannel channel;
   private ItineraryGrpcServiceGrpc.ItineraryGrpcServiceBlockingStub stub;
@@ -69,7 +75,7 @@ class ItineraryGrpcServiceImplTest {
     String serverName = InProcessServerBuilder.generateName();
     server = InProcessServerBuilder.forName(serverName)
         .directExecutor()
-        .addService(new ItineraryGrpcServiceImpl(timelineService, dayRepository))
+        .addService(new ItineraryGrpcServiceImpl(timelineService, dayRepository, accessGuard))
         .build()
         .start();
     channel = InProcessChannelBuilder.forName(serverName)
@@ -281,5 +287,36 @@ class ItineraryGrpcServiceImplTest {
         stub.moveStop(MoveStopGrpcRequest.newBuilder().setStopId(stopId.toString()).setTripId(tripId.toString()).setTargetDayNumber(99).setUserId("u1").build())
     );
     assertEquals(Status.Code.NOT_FOUND, moveNotFound.getStatus().getCode());
+  }
+
+  @Test
+  void verifyTripMembership_succeedsForMember() {
+    UUID tripId = UUID.randomUUID();
+    when(accessGuard.verifyMembership(tripId, "user-1")).thenReturn(new ItineraryMember());
+
+    EmptyGrpcResponse reply = stub.verifyTripMembership(
+        VerifyTripMembershipGrpcRequest.newBuilder()
+            .setTripId(tripId.toString())
+            .setUserId("user-1")
+            .build());
+
+    assertTrue(reply.getSuccess());
+  }
+
+  @Test
+  void verifyTripMembership_mapsNonMemberToPermissionDeniedAndBadTripIdToInvalidArgument() {
+    UUID tripId = UUID.randomUUID();
+    when(accessGuard.verifyMembership(tripId, "intruder"))
+        .thenThrow(new AccessDeniedException("not a member"));
+
+    StatusRuntimeException denied = assertThrows(StatusRuntimeException.class, () ->
+        stub.verifyTripMembership(VerifyTripMembershipGrpcRequest.newBuilder()
+            .setTripId(tripId.toString()).setUserId("intruder").build()));
+    assertEquals(Status.Code.PERMISSION_DENIED, denied.getStatus().getCode());
+
+    StatusRuntimeException invalid = assertThrows(StatusRuntimeException.class, () ->
+        stub.verifyTripMembership(VerifyTripMembershipGrpcRequest.newBuilder()
+            .setTripId("not-a-uuid").setUserId("user-1").build()));
+    assertEquals(Status.Code.INVALID_ARGUMENT, invalid.getStatus().getCode());
   }
 }

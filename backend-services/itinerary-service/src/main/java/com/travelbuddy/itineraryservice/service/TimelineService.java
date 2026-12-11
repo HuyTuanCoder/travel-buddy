@@ -138,23 +138,24 @@ public class TimelineService {
     UUID itineraryId = stop.getItineraryDay().getItinerary().getId();
     accessGuard.verifyEditPermission(itineraryId, userId);
 
-    // Apply only non-null fields (partial update)
+    // Partial update: a field left out of the request is untouched. Time, cost and notes may be sent as
+    // null to clear them; place and type are required, so null never replaces them.
     if (request.getGooglePlaceId() != null) {
       stop.setGooglePlaceId(request.getGooglePlaceId());
     }
     if (request.getStopType() != null) {
       stop.setStopType(request.getStopType());
     }
-    if (request.getArrivalTime() != null) {
+    if (request.hasArrivalTime()) {
       stop.setArrivalTime(request.getArrivalTime());
     }
-    if (request.getDepartureTime() != null) {
+    if (request.hasDepartureTime()) {
       stop.setDepartureTime(request.getDepartureTime());
     }
-    if (request.getEstimatedCost() != null) {
+    if (request.hasEstimatedCost()) {
       stop.setEstimatedCost(request.getEstimatedCost());
     }
-    if (request.getUserNotes() != null) {
+    if (request.hasUserNotes()) {
       stop.setUserNotes(request.getUserNotes());
     }
 
@@ -212,20 +213,10 @@ public class TimelineService {
         
     int finalVisitOrder = request.getTargetVisitOrder() != null ? request.getTargetVisitOrder() : nextVisitOrder;
 
-    // Create a new stop instance because itineraryDay is not updatable
-    TripStop newStop = new TripStop();
-    newStop.setItineraryDay(targetDay);
-    newStop.setGooglePlaceId(oldStop.getGooglePlaceId());
-    newStop.setStopType(oldStop.getStopType());
-    newStop.setVisitOrder(finalVisitOrder);
-    newStop.setArrivalTime(oldStop.getArrivalTime());
-    newStop.setDepartureTime(oldStop.getDepartureTime());
-    newStop.setEstimatedCost(oldStop.getEstimatedCost());
-    newStop.setUserNotes(oldStop.getUserNotes());
-
-    // Save the new stop and delete the old one transactionally
-    TripStop savedStop = stopRepository.save(newStop);
-    stopRepository.delete(oldStop);
+    // Re-parent the same row, so the stop keeps its id and clients holding it stay valid
+    oldStop.setItineraryDay(targetDay);
+    oldStop.setVisitOrder(finalVisitOrder);
+    TripStop savedStop = stopRepository.save(oldStop);
     
     // Optional: If targetVisitOrder was provided, we may need to shift existing stops down.
     // For now, since the AI handles ordering cleanly, we can just save it. 

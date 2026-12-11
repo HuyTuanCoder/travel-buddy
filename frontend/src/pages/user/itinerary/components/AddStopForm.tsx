@@ -5,7 +5,8 @@ import type { AddStopRequest, StopType } from '@/types/itineraryTypes'
 
 interface AddStopFormProps {
   dayId: string
-  onAddStop: (dayId: string, payload: AddStopRequest) => void
+  /** placeName is only for showing an unsaved stop; it is not part of the request. */
+  onAddStop: (dayId: string, payload: AddStopRequest, placeName?: string) => void
   onCancel: () => void
 }
 
@@ -35,7 +36,7 @@ export default function AddStopForm({
       userNotes: null,
     }
 
-    onAddStop(dayId, payload)
+    onAddStop(dayId, payload, selectedPlaceName ?? undefined)
   }
 
   const handlePlaceSelected = (placeId: string, placeName: string) => {

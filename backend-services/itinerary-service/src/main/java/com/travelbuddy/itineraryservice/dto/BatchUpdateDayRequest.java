@@ -1,5 +1,7 @@
 package com.travelbuddy.itineraryservice.dto;
 
+import java.time.LocalDate;
+
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.Valid;
@@ -12,6 +14,8 @@ public class BatchUpdateDayRequest {
     private String id;
 
     private Integer dayNumber;
+
+    private LocalDate scheduledDate;
 
     @NotNull
     @Valid
@@ -31,6 +35,14 @@ public class BatchUpdateDayRequest {
 
     public void setDayNumber(Integer dayNumber) {
         this.dayNumber = dayNumber;
+    }
+
+    public LocalDate getScheduledDate() {
+        return scheduledDate;
+    }
+
+    public void setScheduledDate(LocalDate scheduledDate) {
+        this.scheduledDate = scheduledDate;
     }
 
     public List<BatchUpdateStopRequest> getStops() {

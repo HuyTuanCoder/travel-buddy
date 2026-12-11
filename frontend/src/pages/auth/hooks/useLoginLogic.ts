@@ -24,7 +24,6 @@ export function useLoginLogic() {
     setError(null)
     setIsSubmitting(true)
 
-    console.log(form)
 
     try {
       const response = await loginUser({

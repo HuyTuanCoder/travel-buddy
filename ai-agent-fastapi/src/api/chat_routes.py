@@ -11,6 +11,7 @@ import redis.asyncio as redis
 # We import the celery tasks from the modular workers directory
 from src.workers.itinerary_tasks import process_chat_message
 from src.workers.setup import celery_app
+from src.core.trip_access import verify_trip_membership
 
 REDIS_URL = os.getenv("REDIS_URL", "redis://redis:6379/0")
 
@@ -49,6 +50,7 @@ async def chat_endpoint(
     We leverage the Spring API Gateway injected headers for distributed tracing/auth.
     """
     user_id = _require_valid_user_id(x_user_id)
+    await verify_trip_membership(request.trip_id, user_id)
     process_chat_message.delay(
         trip_id=request.trip_id,
         message=request.message,
@@ -70,6 +72,7 @@ async def finalize_endpoint(
     Forces an immediate background extraction of the unevicted chat history for this trip.
     """
     user_id = _require_valid_user_id(x_user_id)
+    await verify_trip_membership(request.trip_id, user_id)
     from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
     from src.core.database import DATABASE_URL
     from src.workers.memory_tasks import process_evicted_memory
@@ -88,9 +91,10 @@ async def finalize_endpoint(
     return {"status": "accepted", "message": "Finalize extraction queued."}
 
 @router.get("/chat/{trip_id}/history")
-async def chat_history(trip_id: str):
+async def chat_history(trip_id: str, x_user_id: Optional[str] = Header(None)):
     """
     Fetches the conversation history for a given trip from the permanent ChatHistory table.
+    Only members of the trip may read it.
     """
     from src.core.database import AsyncSessionLocal
     from src.schemas.database import ChatHistory
@@ -103,7 +107,10 @@ async def chat_history(trip_id: str):
         trip_uuid = uuid.UUID(trip_id)
     except ValueError:
         raise HTTPException(status_code=400, detail="Invalid trip_id format. Must be a valid UUID.")
-        
+
+    user_id = _require_valid_user_id(x_user_id)
+    await verify_trip_membership(trip_id, user_id)
+
     async with AsyncSessionLocal() as session:
         result = await session.execute(
             select(ChatHistory).where(ChatHistory.trip_id == trip_uuid)

@@ -41,12 +41,27 @@ def route_from_executor(state: AgentState):
         return "validator" # Go to Validator for Schema Check
     return "critic" # No tools, go to Gate 3: Critic Node for draft evaluation
 
-# custom router to check if Pydantic reject the json
+def _pending_tool_calls(messages: list):
+    """
+    Returns (latest_ai_message, unanswered_tool_calls). A tool call is unanswered when no ToolMessage
+    with its id follows the AIMessage that issued it (the validator answers rejected calls with an
+    error ToolMessage, so those are NOT pending).
+    """
+    answered_ids: set[str] = set()
+    for msg in reversed(messages):
+        if msg.type == "tool":
+            answered_ids.add(msg.tool_call_id)
+        elif msg.type == "ai":
+            pending = [tc for tc in (getattr(msg, "tool_calls", None) or []) if tc["id"] not in answered_ids]
+            return msg, pending
+    return None, []
+
+# custom router after the validator: run auto_tools only if some tool call still has no ToolMessage
 def router_from_validator(state: AgentState):
-    last_message = state["messages"][-1]
-    if hasattr(last_message, "tool_calls") and last_message.tool_calls:
-        # We always route to auto_tools, even if there are validation errors,
-        # so that the valid tool calls (which don't have ToolMessages yet) can be executed.
+    # The validator appends error ToolMessages for rejected calls, so messages[-1] is not the AIMessage
+    # when only some calls failed. Scan back to the AIMessage and look for unanswered tool_call ids.
+    _, pending = _pending_tool_calls(state["messages"])
+    if pending:
         return "auto_tools"
     return "executor"
 
@@ -71,6 +86,26 @@ def route_after_auto_tools(state: AgentState):
             return "reflection"
             
     return "executor"
+
+_TOOL_NODE = ToolNode([
+    search_web, read_webpage, find_and_register_place, search_past_conversations,
+    draft_add_stop, draft_remove_stop, draft_update_stop, draft_move_stop,
+    draft_add_day, draft_remove_day, draft_restore_day, draft_restore_stop, draft_swap_days
+])
+
+async def run_pending_tools(state: AgentState, config: RunnableConfig):
+    """
+    Executes ONLY the tool calls of the latest AIMessage that have no ToolMessage yet.
+    ToolNode on its own runs every tool call on the AIMessage, which would re-execute calls the
+    validator already rejected (and stream them to the UI as successful draft updates).
+    """
+    ai_message, pending = _pending_tool_calls(state.get("messages", []))
+    if not pending:
+        return {"messages": []}
+    trimmed = ai_message.model_copy(update={"tool_calls": pending})
+    # Concurrency: ToolNode fans the pending calls out in parallel (sync tools run in the thread pool,
+    # async tools as concurrent tasks); this await resumes once every pending call has produced a ToolMessage.
+    return await _TOOL_NODE.ainvoke({"messages": [trimmed]}, config)
 
 @node_error_boundary
 async def memory_manager(state: AgentState, config: RunnableConfig):
@@ -118,7 +153,7 @@ async def memory_manager(state: AgentState, config: RunnableConfig):
     from src.agent.utils import get_conversational_transcript
     from src.core.config import get_llm
     
-    transcript_of_dropped = get_conversational_transcript(messages_to_drop, turns=10)
+    transcript_of_dropped = get_conversational_transcript(messages_to_drop, turns=10, tool_preview_chars=1500)
     new_summary = existing_summary
     
     if transcript_of_dropped:
@@ -178,11 +213,7 @@ def build_graph(checkpointer: Optional[AsyncPostgresSaver] = None):
     builder.add_node("planner", plan_itinerary)
     builder.add_node("executor", call_executor)
     builder.add_node("speaker", call_speaker)
-    builder.add_node("auto_tools", ToolNode([
-        search_web, read_webpage, find_and_register_place, search_past_conversations,
-        draft_add_stop, draft_remove_stop, draft_update_stop, draft_move_stop, 
-        draft_add_day, draft_remove_day, draft_restore_day, draft_restore_stop, draft_swap_days
-    ]))
+    builder.add_node("auto_tools", run_pending_tools)
     builder.add_node("validator", validate_tool_call)
     builder.add_node("critic", evaluate_itinerary)
     builder.add_node("reflection", reflection_node)

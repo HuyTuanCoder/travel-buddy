@@ -17,6 +17,13 @@ from src.core.error_handlers import _atomic_db_append, node_error_boundary, tool
 from src.exceptions.agent import GraphStateError
 
 
+def _allow_all_trip_access(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def _ok(_trip_id: str, _user_id: str) -> None:
+        return None
+
+    monkeypatch.setattr(chat_routes, "verify_trip_membership", _ok)
+
+
 def _build_test_client() -> TestClient:
     app = FastAPI()
     app.include_router(chat_routes.router, prefix="/ai")
@@ -36,6 +43,7 @@ def test_chat_endpoint_rejects_missing_or_invalid_user_id_and_forwards_valid_req
 ):
     """Bug #12 Prove-It test: missing or non-UUID X-User-Id must fail fast instead of queueing 'anonymous'."""
     queued: list[dict] = []
+    _allow_all_trip_access(monkeypatch)
     monkeypatch.setattr(
         chat_routes,
         "process_chat_message",
@@ -68,8 +76,10 @@ def test_chat_endpoint_rejects_missing_or_invalid_user_id_and_forwards_valid_req
 
 def test_chat_history_normalizes_legacy_roles_and_validates_trip_uuid(monkeypatch: pytest.MonkeyPatch):
     client = _build_test_client()
+    _allow_all_trip_access(monkeypatch)
+    headers = {"X-User-Id": str(uuid.uuid4())}
 
-    res_bad = client.get("/ai/chat/not-a-uuid/history")
+    res_bad = client.get("/ai/chat/not-a-uuid/history", headers=headers)
     assert res_bad.status_code == 400
 
     class _ScalarResult:
@@ -96,7 +106,7 @@ def test_chat_history_normalizes_legacy_roles_and_validates_trip_uuid(monkeypatc
 
     # Empty history record -> {"messages": []}
     monkeypatch.setattr(core_db, "AsyncSessionLocal", lambda: _FakeSession(None))
-    assert client.get(f"/ai/chat/{trip_id}/history").json() == {"messages": []}
+    assert client.get(f"/ai/chat/{trip_id}/history", headers=headers).json() == {"messages": []}
 
     # Mixed legacy "type": "human"/"ai" and current "role": "user"/"agent", dropping blanks
     row = SimpleNamespace(
@@ -108,7 +118,7 @@ def test_chat_history_normalizes_legacy_roles_and_validates_trip_uuid(monkeypatc
         ]
     )
     monkeypatch.setattr(core_db, "AsyncSessionLocal", lambda: _FakeSession(row))
-    body = client.get(f"/ai/chat/{trip_id}/history").json()
+    body = client.get(f"/ai/chat/{trip_id}/history", headers=headers).json()
     assert body["messages"] == [
         {"id": "m1", "role": "user", "content": "Hi"},
         {"id": "m2", "role": "agent", "content": "Hello!"},

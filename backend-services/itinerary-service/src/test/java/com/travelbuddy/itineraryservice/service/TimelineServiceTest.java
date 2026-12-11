@@ -272,7 +272,8 @@ class TimelineServiceTest {
     assertEquals("Dinner reservation", moved.getUserNotes());
     assertEquals(2, targetExisting1.getVisitOrder());
     assertEquals(3, targetExisting2.getVisitOrder());
-    verify(stopRepository).delete(oldStop);
+    assertEquals(stopId, moved.getId());
+    verify(stopRepository, never()).delete(any(TripStop.class));
     ArgumentCaptor<TripStop> moveSavedCaptor = ArgumentCaptor.forClass(TripStop.class);
     verify(stopRepository, times(3)).save(moveSavedCaptor.capture());
     assertEquals(day2, moveSavedCaptor.getAllValues().get(0).getItineraryDay());

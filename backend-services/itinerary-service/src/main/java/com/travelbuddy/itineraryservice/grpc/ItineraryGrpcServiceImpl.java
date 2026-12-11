@@ -10,6 +10,7 @@ import com.travelbuddy.itineraryservice.exception.ItineraryNotFoundException;
 import com.travelbuddy.itineraryservice.model.StopType;
 import com.travelbuddy.itineraryservice.model.ItineraryDay;
 import com.travelbuddy.itineraryservice.repository.ItineraryDayRepository;
+import com.travelbuddy.itineraryservice.service.AccessGuard;
 import com.travelbuddy.itineraryservice.service.TimelineService;
 import io.grpc.stub.StreamObserver;
 import net.devh.boot.grpc.server.service.GrpcService;
@@ -26,10 +27,13 @@ public class ItineraryGrpcServiceImpl extends ItineraryGrpcServiceGrpc.Itinerary
     private static final Logger log = LoggerFactory.getLogger(ItineraryGrpcServiceImpl.class);
     private final TimelineService timelineService;
     private final ItineraryDayRepository dayRepository;
+    private final AccessGuard accessGuard;
 
-    public ItineraryGrpcServiceImpl(TimelineService timelineService, ItineraryDayRepository dayRepository) {
+    public ItineraryGrpcServiceImpl(TimelineService timelineService, ItineraryDayRepository dayRepository,
+                                    AccessGuard accessGuard) {
         this.timelineService = timelineService;
         this.dayRepository = dayRepository;
+        this.accessGuard = accessGuard;
     }
 
     private UUID resolveDayId(String tripId, int dayNumber) {
@@ -124,6 +128,23 @@ public class ItineraryGrpcServiceImpl extends ItineraryGrpcServiceGrpc.Itinerary
             responseObserver.onCompleted();
         } catch (Exception e) {
             log.error("[gRPC] Error in RemoveStop", e);
+            responseObserver.onError(toGrpcError(e));
+        }
+    }
+
+    /**
+     * Authorization probe used by the AI service before it touches any trip-scoped data.
+     * Succeeds only when the user is a member (OWNER, EDITOR or VIEWER) of the trip.
+     */
+    @Override
+    public void verifyTripMembership(VerifyTripMembershipGrpcRequest request, StreamObserver<EmptyGrpcResponse> responseObserver) {
+        log.info("[gRPC] VerifyTripMembership for Trip: {}", request.getTripId());
+        try {
+            accessGuard.verifyMembership(UUID.fromString(request.getTripId()), request.getUserId());
+            responseObserver.onNext(EmptyGrpcResponse.newBuilder().setSuccess(true).build());
+            responseObserver.onCompleted();
+        } catch (Exception e) {
+            log.warn("[gRPC] VerifyTripMembership rejected: {}", e.getMessage());
             responseObserver.onError(toGrpcError(e));
         }
     }

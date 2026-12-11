@@ -24,7 +24,6 @@ export function useRegisterLogic() {
     setError(null)
     setIsSubmitting(true)
 
-    console.log(form)
     
     try {
       const response = await registerUser({

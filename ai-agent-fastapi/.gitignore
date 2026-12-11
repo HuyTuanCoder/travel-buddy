@@ -11,3 +11,5 @@ __pycache__/
 .env
 
 src/generated/
+# Scratch bug-reproduction workspace
+ai-tests/

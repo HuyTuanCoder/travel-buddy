@@ -1,6 +1,6 @@
 // ==================== Enums (type — unions can't be interfaces) ====================
 
-export type ItineraryStatus = 'DRAFT' | 'ACTIVE' | 'ARCHIVED'
+export type ItineraryStatus = 'DRAFT' | 'UPCOMING' | 'ONGOING' | 'COMPLETED' | 'CANCELLED'
 export type MemberRole = 'OWNER' | 'EDITOR' | 'VIEWER'
 export type StopType = 'ATTRACTION' | 'LODGING' | 'RESTAURANT' | 'TRANSIT'
 

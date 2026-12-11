@@ -20,6 +20,25 @@ REDIS_URL = settings.REDIS_URL
 logger = structlog.get_logger(__name__)
 
 
+def _build_graph_inputs(message: str, itinerary_draft: dict | None) -> dict:
+    """
+    Builds the per-turn LangGraph input. The frontend workspace is the single source of truth, so the
+    draft is ALWAYS overwritten: a missing draft (None, sent outside draft mode) resets the checkpointed
+    draft to empty instead of leaving the previous turn's draft visible to the agent.
+    """
+    inputs: dict = {"messages": [("user", message)]}
+    if isinstance(itinerary_draft, dict) and "itinerary" in itinerary_draft:
+        inputs["itinerary_draft"] = itinerary_draft.get("itinerary") or {}
+        inputs["user_modifications"] = itinerary_draft.get("metadata") or {}
+    elif itinerary_draft is not None:
+        inputs["itinerary_draft"] = itinerary_draft
+        inputs["user_modifications"] = {}
+    else:
+        inputs["itinerary_draft"] = {}
+        inputs["user_modifications"] = {}
+    return inputs
+
+
 # ---------------------------------------------------------
 # Core Async Handlers that run LangGraph
 # ---------------------------------------------------------
@@ -36,15 +55,7 @@ async def _run_chat(trip_id: str, message: str, user_id: str, correlation_id: st
     async with AsyncPostgresSaver.from_conn_string(conn_string) as checkpointer:
         app_graph = build_graph(checkpointer)
         
-        inputs = {
-            "messages": [("user", message)]
-        }
-        if itinerary_draft is not None:
-            if isinstance(itinerary_draft, dict) and "itinerary" in itinerary_draft:
-                inputs["itinerary_draft"] = itinerary_draft.get("itinerary")
-                inputs["user_modifications"] = itinerary_draft.get("metadata", {})
-            else:
-                inputs["itinerary_draft"] = itinerary_draft
+        inputs = _build_graph_inputs(message, itinerary_draft)
         
         config = {
             "configurable": {"thread_id": trip_id, "user_id": user_id},

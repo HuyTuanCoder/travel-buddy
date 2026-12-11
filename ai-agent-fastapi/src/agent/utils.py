@@ -1,10 +1,18 @@
 from langchain_core.messages import HumanMessage, AIMessage, ToolMessage, AnyMessage
 
-def get_conversational_transcript(messages: list[AnyMessage], turns: int = 3) -> str:
+def get_conversational_transcript(
+    messages: list[AnyMessage], turns: int = 3, tool_preview_chars: int = 100
+) -> str:
     """
     Extracts a clean transcript of the last `turns` conversational exchanges.
     Iterates backwards to skip noisy ToolMessage payloads and summarize them instead.
     This prevents the Planner and Critic from being 'blinded' by massive JSON blocks.
+
+    Args:
+        messages: LangChain messages in chronological order.
+        turns: Number of most recent HumanMessage turns to include.
+        tool_preview_chars: Max characters kept from each ToolMessage (default 100 for the Planner/Critic).
+            The memory summarizer passes a larger budget so hard facts (hours, prices, place IDs) survive.
     """
     if not messages:
         return ""
@@ -33,7 +41,11 @@ def get_conversational_transcript(messages: list[AnyMessage], turns: int = 3) ->
         elif isinstance(msg, ToolMessage):
             # Summarize the tool message instead of dumping the payload
             content_str = str(msg.content)
-            content_preview = content_str[:100].replace('\n', ' ') + "..." if len(content_str) > 100 else content_str.replace('\n', ' ')
+            content_preview = (
+                content_str[:tool_preview_chars].replace('\n', ' ') + "..."
+                if len(content_str) > tool_preview_chars
+                else content_str.replace('\n', ' ')
+            )
             name = getattr(msg, 'name', 'unknown_tool')
             transcript_lines.append(f"SYSTEM: [Tool '{name}' completed. Result: {content_preview}]")
             

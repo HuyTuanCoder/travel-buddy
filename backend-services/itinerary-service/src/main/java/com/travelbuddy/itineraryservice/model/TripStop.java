@@ -15,7 +15,7 @@ public class TripStop {
   private UUID id;
 
   @ManyToOne(fetch = FetchType.LAZY)
-  @JoinColumn(name = "itinerary_day_id", nullable = false, updatable = false)
+  @JoinColumn(name = "itinerary_day_id", nullable = false)
   private ItineraryDay itineraryDay;
 
   @Column(name = "google_place_id", nullable = false)

@@ -22,8 +22,8 @@ def _llm_extraction(new_messages: list[str], current_facts: list[dict] = None) -
     """
     Uses structured output via the default configured LLM to strictly parse complex facts.
     """
-    # Use default model (e.g. vertex-ai gemini or google ai studio), fallback is handled in get_llm
-    llm = get_llm(model_name="gemini-1.5-flash", temperature=0)
+    # Use the project-wide default model configured in get_llm so extraction never drifts from the agent's model
+    llm = get_llm(temperature=0)
     
     # Force the LLM to output a list of ExtractedFact JSONs wrapped in ExtractedFacts
     structured_llm = llm.with_structured_output(ExtractedFacts)

@@ -1,0 +1,280 @@
+import { act, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import type { ReactNode } from 'react'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import api from '@/services/api'
+import { apiError, serveTrip } from '@/test/apiMock'
+import { FakeEventSource, installFakeStream } from '@/test/fakeEventSource'
+import { makeTrip } from '@/test/fixtures'
+import { itWithJava, javaEnum } from '@/test/javaContract'
+import ItineraryDetailPage from './ItineraryDetailPage'
+
+vi.mock('@/services/api', () => ({ default: { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() } }))
+// Google Maps and resizable panels need a real browser layout.
+vi.mock('@vis.gl/react-google-maps', () => ({
+  APIProvider: ({ children }: { children: ReactNode }) => children,
+  useMapsLibrary: () => null,
+}))
+// Dragging does not work in jsdom, so keep the page's drop handler and call it with a made-up result.
+const drag = vi.hoisted(() => ({ end: (_result: unknown) => {} }))
+vi.mock('@hello-pangea/dnd', async (original) => {
+  const real = await original<typeof import('@hello-pangea/dnd')>()
+  return {
+    ...real,
+    DragDropContext: (props: Parameters<typeof real.DragDropContext>[0]) => {
+      drag.end = props.onDragEnd as (result: unknown) => void
+      return <real.DragDropContext {...props} />
+    },
+  }
+})
+vi.mock('@/components/ui/LocationSearchInput', () => ({
+  default: ({ onPlaceSelected }: { onPlaceSelected: (id: string, name: string) => void }) => (
+    <button type="button" onClick={() => onPlaceSelected('place-x', 'Place X')}>pick place</button>
+  ),
+}))
+vi.mock('./components/TripMapVisualizer', () => ({ default: () => <div>map</div> }))
+vi.mock('@/components/ui/resizable', () => ({
+  ResizablePanelGroup: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  ResizablePanel: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  ResizableHandle: () => null,
+}))
+
+let mock: ReturnType<typeof serveTrip>
+let frames: ReturnType<typeof installFakeStream>
+
+beforeEach(() => {
+  vi.resetAllMocks()
+  vi.spyOn(console, 'log').mockImplementation(() => {})
+  Element.prototype.scrollIntoView = vi.fn()
+  mock = serveTrip(api)
+  frames = installFakeStream()
+})
+
+async function open() {
+  render(
+    <MemoryRouter initialEntries={['/trips/trip-1']}>
+      <Routes>
+        <Route path="/trips/:id" element={<ItineraryDetailPage />} />
+      </Routes>
+    </MemoryRouter>,
+  )
+  await screen.findByRole('heading', { name: 'Tokyo' })
+  return userEvent.setup()
+}
+
+type User = Awaited<ReturnType<typeof open>>
+const turnDraftModeOn = (user: User) => user.click(screen.getByRole('button', { name: /Draft Mode: OFF/ }))
+const saveButton = () => screen.queryByRole('button', { name: 'Save' })
+const aiSends = (action: object) => {
+  act(() => FakeEventSource.latest.emit('draft_update', JSON.stringify([action])))
+  act(() => frames.flushFrames())
+}
+async function addStopToDayOne(user: User) {
+  await user.click(screen.getAllByRole('button', { name: '+ Stop' })[0])
+  await user.click(screen.getByText('pick place'))
+  await user.click(screen.getByRole('button', { name: 'Add' }))
+}
+const aiAdd = { action: 'add', day_number: 2, google_place_id: 'p', name: 'AI Museum', stop_type: 'ATTRACTION' }
+
+describe('trip page', () => {
+  it('shows the trip, its days and stops', async () => {
+    await open()
+    expect(screen.getByText('Asia/Tokyo · 2 days')).toBeTruthy()
+    expect(screen.getByText('draft')).toBeTruthy()
+    expect(screen.getByText('Name a')).toBeTruthy()
+    expect(saveButton()).toBeNull()
+  })
+
+  it('shows the error when the trip cannot be loaded', async () => {
+    mock.get.mockRejectedValue(apiError('Trip not found for you'))
+    render(
+      <MemoryRouter initialEntries={['/trips/trip-1']}>
+        <Routes>
+          <Route path="/trips/:id" element={<ItineraryDetailPage />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    expect(await screen.findByText('Trip not found for you')).toBeTruthy()
+  })
+
+  it('opens and closes panels from the side bar', async () => {
+    const user = await open()
+    expect(screen.queryByText('Send invite')).toBeNull()
+    await user.click(screen.getByTitle('Members'))
+    expect(screen.getByText('Send invite')).toBeTruthy()
+    for (const panel of ['Members', 'Timeline', 'Map View', 'AI Assistant']) await user.click(screen.getByTitle(panel))
+    expect(screen.getByText('No panels open')).toBeTruthy()
+  })
+
+  it('shows AI changes with Save and Discard, and Discard removes them', async () => {
+    const user = await open()
+    aiSends(aiAdd)
+    expect(screen.getByText('AI Museum')).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Draft Mode: ON/ })).toBeTruthy()
+    expect(saveButton()).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Discard' }))
+    expect(screen.queryByText('AI Museum')).toBeNull()
+  })
+
+  it('saves the draft', async () => {
+    const user = await open()
+    aiSends(aiAdd)
+    await user.click(saveButton()!)
+    await waitFor(() => expect(mock.post).toHaveBeenCalledWith('/itineraries/trip-1/batch-update', expect.anything()))
+  })
+
+  it('adds a stop through the form and closes it when Draft Mode is off', async () => {
+    const user = await open()
+    await addStopToDayOne(user)
+    await waitFor(() => expect(screen.queryByText('Add a stop')).toBeNull())
+    expect(mock.post.mock.calls[0][0]).toBe('/itineraries/days/day-1/stops')
+  })
+
+  it('adds a stop to the draft without saving when Draft Mode is on', async () => {
+    const user = await open()
+    await turnDraftModeOn(user)
+    await addStopToDayOne(user)
+    expect(mock.post).not.toHaveBeenCalled()
+    expect(saveButton()).toBeTruthy()
+  })
+
+  it('deletes the trip', async () => {
+    const user = await open()
+    await user.click(screen.getByRole('button', { name: 'Delete' }))
+    await waitFor(() => expect(mock.delete).toHaveBeenCalledWith('/itineraries/trip-1'))
+  })
+
+  const drop = (type: string, draggableId: string, from: [string, number], to: [string, number] | null) =>
+    act(() =>
+      drag.end({
+        type,
+        draggableId,
+        source: { droppableId: from[0], index: from[1] },
+        destination: to && { droppableId: to[0], index: to[1] },
+      }),
+    )
+  const dayBadges = () => screen.getAllByText(/^Day \d$/, { selector: '[data-slot="badge"]' }).map((badge) => badge.textContent)
+  const firstStop = () => screen.getAllByText(/^Name /)[0].textContent
+
+  it('ignores a drop outside the list or onto the same spot', async () => {
+    await open()
+    drop('DEFAULT', 'a', ['day-1', 0], null)
+    drop('DEFAULT', 'a', ['day-1', 0], ['day-1', 0])
+    expect(firstStop()).toBe('Name a')
+    expect(mock.put).not.toHaveBeenCalled()
+  })
+
+  it('reorders stops on drop and saves it', async () => {
+    await open()
+    drop('DEFAULT', 'b', ['day-1', 1], ['day-1', 0])
+    expect(firstStop()).toBe('Name b')
+    await waitFor(() => expect(mock.put).toHaveBeenCalledWith('/itineraries/days/day-1/stops/reorder', { stopIds: ['b', 'a'] }))
+  })
+
+  it('swaps days on drop and saves it', async () => {
+    await open()
+    drop('DAY', 'day-1', ['board', 0], ['board', 1])
+    expect(dayBadges()).toEqual(['Day 1', 'Day 2'])
+    expect(screen.getAllByText(/No stops yet|Name a/)[0].textContent).toMatch(/No stops yet/)
+    await waitFor(() => expect(mock.put).toHaveBeenCalledWith('/itineraries/trip-1/days/swap', { dayA: 1, dayB: 2 }))
+  })
+
+  it('swaps days only in the draft when Draft Mode is on', async () => {
+    const user = await open()
+    await turnDraftModeOn(user)
+    drop('DAY', 'day-1', ['board', 0], ['board', 1])
+    expect(screen.getAllByText(/No stops yet|Name a/)[0].textContent).toMatch(/No stops yet/)
+    expect(mock.put).not.toHaveBeenCalled()
+  })
+
+  it('removes, restores and deletes a stop within the draft', async () => {
+    const user = await open()
+    await turnDraftModeOn(user)
+    const trash = () => document.querySelector('svg.lucide-trash-2')!.closest('button')!
+    await user.click(trash())
+    await user.click(screen.getByRole('button', { name: 'Restore' }))
+    expect(screen.queryByRole('button', { name: 'Restore' })).toBeNull()
+    await user.click(trash())
+    // The page header also has a Delete button (for the trip), so pick the one next to Restore.
+    const restore = screen.getByRole('button', { name: 'Restore' })
+    await user.click(within(restore.parentElement!).getByRole('button', { name: 'Delete' }))
+    expect(screen.queryByText('Name a')).toBeNull()
+    expect(mock.delete).not.toHaveBeenCalled()
+  })
+
+  it('[Bug #24] Save names each day id the way the server expects', async () => {
+    const user = await open()
+    aiSends(aiAdd)
+    await user.click(saveButton()!)
+    await waitFor(() => expect(mock.post).toHaveBeenCalled())
+    expect(mock.post.mock.calls[0][1].days[0]).toHaveProperty('id', 'day-1')
+  })
+
+  itWithJava('[Bug #25] Activate sends a status the server accepts', async () => {
+    const user = await open()
+    await user.click(screen.getByRole('button', { name: 'Activate' }))
+    await waitFor(() => expect(mock.put).toHaveBeenCalled())
+    expect(javaEnum('ItineraryStatus')).toContain(mock.put.mock.calls[0][1].status)
+  })
+
+  it.each([
+    ['DRAFT', 'Activate', 'UPCOMING'],
+    ['UPCOMING', 'Archive', 'COMPLETED'],
+    ['ONGOING', 'Archive', 'COMPLETED'],
+    ['COMPLETED', 'Activate', 'UPCOMING'],
+    ['CANCELLED', 'Activate', 'UPCOMING'],
+  ] as const)('[Bug #25] a %s trip offers %s', async (status, label, next) => {
+    serveTrip(api, { ...makeTrip(), status })
+    const user = await open()
+    expect(screen.getByText(status.toLowerCase())).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: label }))
+    expect(mock.put).toHaveBeenCalledWith('/itineraries/trip-1', { status: next })
+  })
+
+  it('cannot turn Draft Mode off until the changes are saved or discarded', async () => {
+    const user = await open()
+    aiSends(aiAdd)
+    const toggle = () => screen.getByRole<HTMLButtonElement>('button', { name: /Draft Mode/ })
+    expect(toggle().disabled).toBe(true)
+    await user.click(screen.getByRole('button', { name: 'Discard' }))
+    expect(toggle().disabled).toBe(false)
+  })
+
+  it('[Bug #21] names a stop added in Draft Mode', async () => {
+    const user = await open()
+    await turnDraftModeOn(user)
+    await addStopToDayOne(user)
+    expect(screen.getByText('Place X')).toBeTruthy()
+  })
+
+  it('[Bug #30] adding a day in Draft Mode offers Save', async () => {
+    const user = await open()
+    await turnDraftModeOn(user)
+    await user.click(screen.getByRole('button', { name: '+ Add Day' }))
+    expect(screen.getByText('Asia/Tokyo · 3 days')).toBeTruthy()
+    expect(saveButton()).toBeTruthy()
+  })
+
+  it('[Bug #30] removing a day in Draft Mode offers Save', async () => {
+    const user = await open()
+    await turnDraftModeOn(user)
+    await user.click(screen.getAllByRole('button', { name: 'Remove' })[1])
+    expect(screen.getByText('Asia/Tokyo · 1 day')).toBeTruthy()
+    expect(saveButton()).toBeTruthy()
+  })
+
+  it('[Bug #32] AI changes arrive even when the chat panel is closed', async () => {
+    const user = await open()
+    await user.click(screen.getByTitle('AI Assistant'))
+    aiSends(aiAdd)
+    expect(screen.getByText('AI Museum')).toBeTruthy()
+  })
+
+  it('[Bug #36] the add-stop form closes after adding in Draft Mode', async () => {
+    const user = await open()
+    await turnDraftModeOn(user)
+    await addStopToDayOne(user)
+    expect(screen.queryByText('Add a stop')).toBeNull()
+  })
+})

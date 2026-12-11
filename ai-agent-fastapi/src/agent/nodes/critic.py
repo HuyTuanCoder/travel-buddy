@@ -102,7 +102,8 @@ async def evaluate_itinerary(state: AgentState, config: RunnableConfig):
     """
     
     logger.info(f"Critic Node: Evaluating draft (Retry {retry_count}/3)...")
-    evaluation = structured_llm.invoke(system_prompt)
+    # Async boundary: ainvoke yields the Celery worker's event loop while Gemini responds
+    evaluation = await structured_llm.ainvoke(system_prompt)
     
     # Fallback for Gemini returning a raw dict instead of Pydantic model
     if isinstance(evaluation, dict):

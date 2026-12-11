@@ -1,0 +1,3 @@
+# Packages allowed to run install scripts. msw (pulled in by the shadcn CLI) does not need its script.
+allowBuilds:
+  msw: false

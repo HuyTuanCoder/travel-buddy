@@ -182,21 +182,13 @@ public class ItineraryService {
         .filter(id -> id != null)
         .collect(Collectors.toList());
 
-    // 2. Delete existing days not in payload
-    for (ItineraryDay existingDay : existingDays) {
-        if (!incomingDayIds.contains(existingDay.getId())) {
-            dayRepository.delete(existingDay);
-        }
-    }
-
-    // 3. Process incoming days (offset existing days temporarily to avoid UNIQUE(itinerary_id, day_number) collisions)
+    // 2. Process incoming days (offset ALL existing days temporarily to avoid UNIQUE(itinerary_id, day_number)
+    // collisions; days missing from the payload are deleted last, after their stops have moved or gone)
     Map<String, ItineraryDay> processedDays = new java.util.HashMap<>();
     int tempOffset = -1;
     for (ItineraryDay existingDay : existingDays) {
-      if (incomingDayIds.contains(existingDay.getId())) {
-        existingDay.setDayNumber(tempOffset--);
-        dayRepository.saveAndFlush(existingDay);
-      }
+      existingDay.setDayNumber(tempOffset--);
+      dayRepository.saveAndFlush(existingDay);
     }
 
     for (int i = 0; i < request.getDays().size(); i++) {
@@ -216,6 +208,9 @@ public class ItineraryService {
         // Use provided dayNumber, fallback to index + 1
         int dayNumber = dayReq.getDayNumber() != null ? dayReq.getDayNumber() : (i + 1);
         dayToSave.setDayNumber(dayNumber);
+        if (dayReq.getScheduledDate() != null) {
+            dayToSave.setScheduledDate(dayReq.getScheduledDate());
+        }
         dayToSave = dayRepository.save(dayToSave);
         processedDays.put(dayReq.getId(), dayToSave);
     }
@@ -292,6 +287,14 @@ public class ItineraryService {
             stopToSave.setEstimatedCost(stopReq.getEstimatedCost());
             
             stopRepository.save(stopToSave);
+        }
+    }
+
+    // 7. Delete existing days not in payload. Hibernate flushes updates before deletes, and deletes in the
+    // order requested, so no stop still points at these days by the time they are removed.
+    for (ItineraryDay existingDay : existingDays) {
+        if (!incomingDayIds.contains(existingDay.getId())) {
+            dayRepository.delete(existingDay);
         }
     }
 

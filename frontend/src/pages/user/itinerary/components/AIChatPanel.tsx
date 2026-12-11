@@ -3,18 +3,17 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Send, Bot, User, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { useAIChat } from '../hooks/useAIChat';
+import type { useAIChat } from '../hooks/useAIChat';
 
 interface AIChatPanelProps {
-  tripId: string;
+  chat: ReturnType<typeof useAIChat>;
   workspaceDraft: any;
   modifiedStops: any;
   isDraftMode: boolean;
-  onDraftReceived?: (draftStops: any[]) => void;
 }
 
-export default function AIChatPanel({ tripId, workspaceDraft, modifiedStops, isDraftMode, onDraftReceived }: AIChatPanelProps) {
-  const { messages, currentThought, isThinking, sendMessage } = useAIChat(tripId, { onDraftReceived });
+export default function AIChatPanel({ chat, workspaceDraft, modifiedStops, isDraftMode }: AIChatPanelProps) {
+  const { messages, currentThought, isThinking, sendMessage } = chat;
   const [input, setInput] = useState('');
   const messagesEndRef = useRef<HTMLDivElement>(null);
 

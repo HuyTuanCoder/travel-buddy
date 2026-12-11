@@ -114,7 +114,8 @@ async def plan_itinerary(state: AgentState, config: RunnableConfig):
 
     
     # We invoke the LLM with the combined prompt
-    plan_output = structured_llm.invoke(combined_prompt)
+    # Async boundary: ainvoke yields the Celery worker's event loop while Gemini responds
+    plan_output = await structured_llm.ainvoke(combined_prompt)
     
     if hasattr(plan_output, 'steps'):
         steps = plan_output.steps

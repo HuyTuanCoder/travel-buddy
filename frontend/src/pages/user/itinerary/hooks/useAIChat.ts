@@ -23,7 +23,8 @@ export const useAIChat = (tripId: string, options?: UseAIChatOptions) => {
       try {
         const history = await chatService.getChatHistory(tripId);
         if (mounted) {
-          setMessages(history.messages);
+          // Keep anything sent or received while the history was still loading
+          setMessages((prev) => [...history.messages, ...prev]);
         }
       } catch (err) {
         console.error("Failed to fetch chat history", err);
@@ -144,6 +145,7 @@ export const useAIChat = (tripId: string, options?: UseAIChatOptions) => {
 
           case 'error':
             setIsThinking(false);
+            setCurrentThought('');
             setMessages((prev) => [...prev, { id: crypto.randomUUID(), role: 'agent', content: `**Error:** ${data.content}` }]);
             break;
 

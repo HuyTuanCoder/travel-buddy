@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { getItineraryDetail, updateItinerary, deleteItinerary, batchUpdateItinerary } from '@/services/itinerary/itineraryService'
 import { getMembers, inviteMember, removeMember, updateMemberRole, transferOwnership } from '@/services/itinerary/memberService'
 import { addDay, removeDay, addStop, updateStop, removeStop, reorderStops, moveStop, swapDays } from '@/services/itinerary/timelineService'
-import { applyDraftAction } from '../utils/draftReducer'
+import { applyDraftAction, renumberStops } from '../utils/draftReducer'
 import type {
   ItineraryDetailResponse,
   MemberListResponse,
@@ -25,6 +25,35 @@ interface DetailState {
   members: MemberListResponse | null
   isLoading: boolean
   error: string | null
+}
+
+// ==================== Helpers ====================
+
+const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value))
+
+/** True when the draft holds anything that Save would change, including added or removed days. */
+const hasUnsavedChanges = (state: DetailState) =>
+  Object.keys(state.modifiedStops).length > 0 ||
+  JSON.stringify(state.draftItinerary?.days) !== JSON.stringify(state.itinerary?.days)
+
+/** A copy of the trip with one stop moved, or null when either day does not exist. */
+const withStopMoved = (
+  itinerary: ItineraryDetailResponse,
+  sourceDayId: string,
+  destDayId: string,
+  sourceIndex: number,
+  destIndex: number,
+) => {
+  const next = clone(itinerary)
+  const sourceDay = next.days.find((d) => d.id === sourceDayId)
+  const destDay = next.days.find((d) => d.id === destDayId)
+  if (!sourceDay || !destDay) return null
+
+  const [movedStop] = sourceDay.stops.splice(sourceIndex, 1)
+  destDay.stops.splice(destIndex, 0, movedStop)
+  renumberStops(sourceDay)
+  renumberStops(destDay)
+  return { next, movedStopId: movedStop.id, sourceStopIds: sourceDay.stops.map((stop) => stop.id) }
 }
 
 // ==================== Hook ====================
@@ -55,14 +84,18 @@ export function useItineraryDetailLogic(itineraryId: string) {
         getItineraryDetail(itineraryId),
         getMembers(itineraryId),
       ])
-      setState({
-        itinerary: detail,
-        draftItinerary: JSON.parse(JSON.stringify(detail)), // Deep clone for draft
-        isDraftMode: false, // Reset draft mode on fetch
-        modifiedStops: {}, // Reset modifications on fresh fetch
-        members: memberList,
-        isLoading: false,
-        error: null,
+      setState((prev) => {
+        // A reload (after a rename, say) must not throw away work that has not been saved
+        const keepDraft = prev.draftItinerary?.id === detail.id && hasUnsavedChanges(prev)
+        return {
+          itinerary: detail,
+          draftItinerary: keepDraft ? { ...detail, days: prev.draftItinerary!.days } : clone(detail),
+          isDraftMode: keepDraft,
+          modifiedStops: keepDraft ? prev.modifiedStops : {},
+          members: memberList,
+          isLoading: false,
+          error: null,
+        }
       })
     } catch (err: any) {
       setState((prev) => ({
@@ -116,7 +149,8 @@ export function useItineraryDetailLogic(itineraryId: string) {
         const tempDay = {
           id: `temp-day-${Date.now()}`,
           itineraryId,
-          dayNumber: newDraft.days.length + 1,
+          // Not the day count: after a removal that would repeat an existing number
+          dayNumber: Math.max(0, ...newDraft.days.map((d: any) => d.dayNumber)) + 1,
           scheduledDate: payload.scheduledDate,
           stops: []
         }
@@ -202,9 +236,28 @@ export function useItineraryDetailLogic(itineraryId: string) {
     }
   }
 
-  // Unified Optimistic Drag and Drop (Handles Reorder and Move across Days for both modes)
-  const apiDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Writes made by dragging go to the server one at a time, in the order they were made
+  const writeQueueRef = useRef<Promise<void>>(Promise.resolve())
+  const failedWritesRef = useRef(0)
 
+  const queueWrite = (write: () => Promise<unknown>) => {
+    const failuresWhenQueued = failedWritesRef.current
+    // Chaining onto the previous promise keeps requests in order, and none is ever dropped
+    writeQueueRef.current = writeQueueRef.current.then(async () => {
+      // An earlier write failed after this one was queued, so this one assumes a state the server lacks
+      if (failedWritesRef.current !== failuresWhenQueued) return
+      try {
+        await write()
+        // Do NOT fetchDetail() here to avoid breaking the user's flow. Silent success!
+      } catch (err: any) {
+        failedWritesRef.current += 1
+        console.error('Saving a drag failed, reverting.', err)
+        await fetchDetail() // Revert to source of truth on error
+      }
+    })
+  }
+
+  // Unified Optimistic Drag and Drop (Handles Reorder and Move across Days for both modes)
   const handleOptimisticDragDrop = (
     stopId: string,
     sourceDayId: string,
@@ -212,57 +265,34 @@ export function useItineraryDetailLogic(itineraryId: string) {
     sourceIndex: number,
     destIndex: number
   ) => {
-    let reorderedStopIds: string[] = [];
+    const current = state.isDraftMode ? state.draftItinerary : state.itinerary
+    const moved = current && withStopMoved(current, sourceDayId, destDayId, sourceIndex, destIndex)
+    if (!moved) return
 
     // 1. Silent Acceptance: Instantly mutate the correct state (Draft or Normal)
-    setState((prev) => {
-      const targetItinerary = prev.isDraftMode ? prev.draftItinerary : prev.itinerary;
-      if (!targetItinerary) return prev;
-      
-      const newItin = JSON.parse(JSON.stringify(targetItinerary));
-      const sDay = newItin.days.find((d: any) => d.id === sourceDayId);
-      const dDay = newItin.days.find((d: any) => d.id === destDayId);
-      if (!sDay || !dDay) return prev;
-
-      const [movedStop] = sDay.stops.splice(sourceIndex, 1);
-      dDay.stops.splice(destIndex, 0, movedStop);
-      
-      if (sourceDayId === destDayId) {
-        reorderedStopIds = sDay.stops.map((s: any) => s.id);
-      }
-
-      const newModifiedStops = { ...prev.modifiedStops };
-      if (prev.isDraftMode) {
-        if (!newModifiedStops[movedStop.id]) newModifiedStops[movedStop.id] = {};
-        newModifiedStops[movedStop.id].isUserModified = true;
-      }
-
-      return prev.isDraftMode 
-        ? { ...prev, draftItinerary: newItin, modifiedStops: newModifiedStops }
-        : { ...prev, itinerary: newItin, draftItinerary: newItin }; // Sync draft in normal mode
-    });
+    const { next, movedStopId, sourceStopIds } = moved
+    setState((prev) =>
+      prev.isDraftMode
+        ? {
+            ...prev,
+            draftItinerary: next,
+            modifiedStops: {
+              ...prev.modifiedStops,
+              [movedStopId]: { ...prev.modifiedStops[movedStopId], isUserModified: true },
+            },
+          }
+        : { ...prev, itinerary: next, draftItinerary: next }, // Sync draft in normal mode
+    )
 
     // 2. If in Draft Mode, we do NOT hit the DB. We just let local state persist.
-    if (state.isDraftMode) return;
+    if (state.isDraftMode) return
 
-    // 3. Normal Mode: Debounce the DB call to prevent race conditions on rapid dragging
-    if (apiDebounceRef.current) clearTimeout(apiDebounceRef.current);
-    apiDebounceRef.current = setTimeout(async () => {
-      try {
-        if (sourceDayId === destDayId) {
-          if (reorderedStopIds.length > 0) {
-            await reorderStops(sourceDayId, { stopIds: reorderedStopIds });
-          }
-        } else {
-          // Cross-day move
-          await moveStop(stopId, { targetDayId: destDayId, targetVisitOrder: destIndex + 1 });
-        }
-        // Do NOT fetchDetail() here to avoid breaking the user's flow. Silent success!
-      } catch (err: any) {
-        console.error('Optimistic drag drop failed, reverting state.', err);
-        fetchDetail(); // Revert to source of truth on error
-      }
-    }, 500);
+    // 3. Normal Mode: send in the background
+    if (sourceDayId === destDayId) {
+      queueWrite(() => reorderStops(sourceDayId, { stopIds: sourceStopIds }))
+    } else {
+      queueWrite(() => moveStop(stopId, { targetDayId: destDayId, targetVisitOrder: destIndex + 1 }))
+    }
   }
 
   // Swap Days (Optimistic)
@@ -288,24 +318,18 @@ export function useItineraryDetailLogic(itineraryId: string) {
 
     if (state.isDraftMode) return;
 
-    if (apiDebounceRef.current) clearTimeout(apiDebounceRef.current);
-    apiDebounceRef.current = setTimeout(async () => {
-      try {
-        await swapDays(itineraryId, { dayA, dayB });
-      } catch (err: any) {
-        console.error('Swap days failed, reverting state.', err);
-        fetchDetail();
-      }
-    }, 500);
+    queueWrite(() => swapDays(itineraryId, { dayA, dayB }))
   }
 
   // ==================== Draft / Co-Drafting Actions ====================
 
   const toggleDraftMode = (force?: boolean) => {
-    setState((prev) => ({
-      ...prev,
-      isDraftMode: force !== undefined ? force : !prev.isDraftMode
-    }))
+    setState((prev) => {
+      const isDraftMode = force !== undefined ? force : !prev.isDraftMode
+      // Leaving with unsaved work would send the next click to the saved trip, underneath the draft
+      if (!isDraftMode && hasUnsavedChanges(prev)) return prev
+      return { ...prev, isDraftMode }
+    })
   }
 
   // Apply an AI or User modification to the local draft state only
@@ -375,8 +399,9 @@ export function useItineraryDetailLogic(itineraryId: string) {
         days: validDays.map((day: any, dayIndex: number) => {
           const validStops = day.stops.filter((s: any) => !s.isDraftDeleted);
           return {
-            dayId: day.id,
+            id: day.id,
             dayNumber: dayIndex + 1, // Force sequence!
+            scheduledDate: day.scheduledDate,
             stops: validStops.map((stop: any, stopIndex: number) => ({
               id: stop.id,
               visitOrder: stopIndex + 1, // Force sequence!
@@ -478,6 +503,7 @@ export function useItineraryDetailLogic(itineraryId: string) {
     draftItinerary: state.draftItinerary,
     isDraftMode: state.isDraftMode,
     modifiedStops: state.modifiedStops,
+    hasUnsavedChanges: hasUnsavedChanges(state),
     members: state.members,
     isLoading: state.isLoading,
     error: state.error,
