@@ -6,6 +6,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
@@ -52,7 +53,8 @@ public class AiStreamController {
 
     // Use a unique prefix to bypass the spring-cloud-gateway-mvc catch-all route for /ai/**
     @GetMapping(value = "/api/v1/ai-stream/chat/{tripId}/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public SseEmitter streamChat(@PathVariable("tripId") String tripId) {
+    public SseEmitter streamChat(@PathVariable("tripId") String tripId,
+                                 @RequestHeader("X-User-Id") String userId) {
         log.debug("Gateway: Received request for SSE stream: {}", tripId);
         
         // 10 minutes timeout
@@ -63,6 +65,8 @@ public class AiStreamController {
             try {
                 HttpRequest request = HttpRequest.newBuilder()
                         .uri(URI.create("http://ai-agent-fastapi:8007/ai/chat/" + tripId + "/stream"))
+                        // Identity comes from the validated token (AuthenticationFilter), never from the client
+                        .header("X-User-Id", userId)
                         .GET()
                         .build();
 
