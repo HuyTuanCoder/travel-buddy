@@ -1,5 +1,6 @@
 package com.travelbuddy.itineraryservice.service;
 
+import com.travelbuddy.itineraryservice.directory.UserDirectory;
 import com.travelbuddy.itineraryservice.dto.*;
 import com.travelbuddy.itineraryservice.exception.AccessDeniedException;
 import com.travelbuddy.itineraryservice.mapper.ItineraryMapper;
@@ -32,6 +33,7 @@ public class ItineraryService {
   private final ItineraryMapper mapper;
   private final AccessGuard accessGuard;
   private final LocationGrpcClient locationGrpcClient;
+  private final UserDirectory userDirectory;
 
   public ItineraryService(ItineraryRepository itineraryRepository,
                           ItineraryMemberRepository memberRepository,
@@ -41,7 +43,8 @@ public class ItineraryService {
                           TripStopRepository stopRepository,
                           ItineraryMapper mapper,
                           AccessGuard accessGuard,
-                          LocationGrpcClient locationGrpcClient) {
+                          LocationGrpcClient locationGrpcClient,
+                          UserDirectory userDirectory) {
     this.itineraryRepository = itineraryRepository;
     this.memberRepository = memberRepository;
     this.invitationRepository = invitationRepository;
@@ -51,6 +54,7 @@ public class ItineraryService {
     this.mapper = mapper;
     this.accessGuard = accessGuard;
     this.locationGrpcClient = locationGrpcClient;
+    this.userDirectory = userDirectory;
   }
 
   // ==================== POST /itineraries ====================
@@ -129,6 +133,10 @@ public class ItineraryService {
 
     // 6. Assemble the full nested response, injecting location data into stops
     ItineraryDetailResponse response = mapper.toDetailResponse(itinerary, members, days, stopsByDayId, locationData);
+    // Names come from user-service in one call; a failed lookup leaves them null and the page shows ids
+    Map<String, UserDirectory.Person> people = userDirectory.peopleById(
+        members.stream().map(ItineraryMember::getUserId).toList());
+    response.getMembers().forEach(m -> MemberService.nameMember(m, people.get(m.getUserId())));
     members.stream()
         .filter(member -> member.getUserId().equals(userId))
         .findFirst()

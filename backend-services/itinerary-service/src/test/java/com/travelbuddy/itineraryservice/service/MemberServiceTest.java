@@ -1,5 +1,6 @@
 package com.travelbuddy.itineraryservice.service;
 
+import com.travelbuddy.itineraryservice.directory.UserDirectory;
 import com.travelbuddy.itineraryservice.dto.InvitationActionRequest;
 import com.travelbuddy.itineraryservice.dto.InviteRequest;
 import com.travelbuddy.itineraryservice.dto.UpdateMemberRoleRequest;
@@ -46,6 +47,7 @@ class MemberServiceTest {
   @Mock private ItineraryMemberRepository memberRepository;
   @Mock private ItineraryInvitationRepository invitationRepository;
   @Mock private AccessGuard accessGuard;
+  @Mock private UserDirectory userDirectory;
 
   private MemberService memberService;
   private Itinerary itinerary;
@@ -53,7 +55,7 @@ class MemberServiceTest {
   @BeforeEach
   void setUp() {
     memberService = new MemberService(
-        itineraryRepository, memberRepository, invitationRepository, new ItineraryMapper(), accessGuard);
+        itineraryRepository, memberRepository, invitationRepository, new ItineraryMapper(), accessGuard, userDirectory);
     itinerary = new Itinerary();
     itinerary.setId(UUID.randomUUID());
   }

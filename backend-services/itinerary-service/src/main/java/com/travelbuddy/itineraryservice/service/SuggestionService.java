@@ -1,5 +1,6 @@
 package com.travelbuddy.itineraryservice.service;
 
+import com.travelbuddy.itineraryservice.directory.UserDirectory;
 import com.travelbuddy.itineraryservice.dto.SuggestionResponse;
 import com.travelbuddy.itineraryservice.dto.UpsertSuggestionRequest;
 import com.travelbuddy.itineraryservice.exception.AccessDeniedException;
@@ -29,6 +30,7 @@ import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -54,19 +56,22 @@ public class SuggestionService {
   private final AccessGuard accessGuard;
   private final SuggestionStaleness staleness;
   private final ObjectMapper mapper;
+  private final UserDirectory userDirectory;
 
   public SuggestionService(SuggestionRepository suggestionRepository,
                            ItineraryDayRepository dayRepository,
                            TripStopRepository stopRepository,
                            AccessGuard accessGuard,
                            SuggestionStaleness staleness,
-                           ObjectMapper mapper) {
+                           ObjectMapper mapper,
+                           UserDirectory userDirectory) {
     this.suggestionRepository = suggestionRepository;
     this.dayRepository = dayRepository;
     this.stopRepository = stopRepository;
     this.accessGuard = accessGuard;
     this.staleness = staleness;
     this.mapper = mapper;
+    this.userDirectory = userDirectory;
   }
 
   // ==================== GET /itineraries/{id}/suggestions ====================
@@ -84,6 +89,15 @@ public class SuggestionService {
         visible.add(toResponse(suggestion, mine));
       }
     }
+    // Author names come from user-service in one call; a failed lookup leaves them null
+    Map<String, UserDirectory.Person> people =
+        userDirectory.peopleById(visible.stream().map(SuggestionResponse::getAuthorId).distinct().toList());
+    visible.forEach(s -> {
+      UserDirectory.Person author = people.get(s.getAuthorId());
+      if (author != null) {
+        s.setAuthorName(author.displayName());
+      }
+    });
     return visible;
   }
 

@@ -10,6 +10,7 @@ import com.travelbuddy.itineraryservice.dto.BatchUpdateItineraryRequest;
 import com.travelbuddy.itineraryservice.dto.BatchUpdateStopRequest;
 import com.travelbuddy.itineraryservice.dto.MoveStopRequest;
 import com.travelbuddy.itineraryservice.dto.UpdateStopRequest;
+import com.travelbuddy.itineraryservice.directory.UserDirectory;
 import com.travelbuddy.itineraryservice.grpc.LocationGrpcClient;
 import com.travelbuddy.itineraryservice.mapper.ItineraryMapper;
 import com.travelbuddy.itineraryservice.model.Itinerary;
@@ -50,6 +51,7 @@ class BatchUpdatePersistenceTest {
   @Autowired private TimelineService timelineService;
   @Autowired private EntityManager entityManager;
   @MockitoBean private LocationGrpcClient locationGrpcClient;
+  @MockitoBean private UserDirectory userDirectory;
 
   private Itinerary trip;
   private ItineraryDay first;

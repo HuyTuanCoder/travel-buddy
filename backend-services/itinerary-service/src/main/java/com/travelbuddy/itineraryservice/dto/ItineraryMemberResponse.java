@@ -13,8 +13,17 @@ public class ItineraryMemberResponse {
   private String userId;
   private MemberRole role;
   private Instant joinedAt;
+  // From user-service; null when it could not be reached
+  private String displayName;
+  private String email;
 
   public ItineraryMemberResponse() {}
+
+  public String getDisplayName() { return displayName; }
+  public void setDisplayName(String displayName) { this.displayName = displayName; }
+
+  public String getEmail() { return email; }
+  public void setEmail(String email) { this.email = email; }
 
   public String getUserId() { return userId; }
   public void setUserId(String userId) { this.userId = userId; }

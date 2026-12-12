@@ -1,13 +1,14 @@
 package com.travelbuddy.itineraryservice.dto;
 
 import com.travelbuddy.itineraryservice.model.MemberRole;
-import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 
 public class InviteRequest {
 
-  @NotBlank(message = "Invitee user ID is required")
+  // Exactly one of inviteeUserId and inviteeEmail must be given; the service checks it
   private String inviteeUserId;
+
+  private String inviteeEmail;
 
   @NotNull(message = "Role is required")
   private MemberRole role;
@@ -19,6 +20,9 @@ public class InviteRequest {
     this.role = role;
   }
 
+  public String getInviteeEmail() { return inviteeEmail; }
+  public void setInviteeEmail(String inviteeEmail) { this.inviteeEmail = inviteeEmail; }
+
   public String getInviteeUserId() { return inviteeUserId; }
   public void setInviteeUserId(String inviteeUserId) { this.inviteeUserId = inviteeUserId; }
 
@@ -27,6 +31,6 @@ public class InviteRequest {
 
   @Override
   public String toString() {
-    return "InviteRequest{inviteeUserId='" + inviteeUserId + "', role=" + role + "}";
+    return "InviteRequest{inviteeUserId='" + inviteeUserId + "', inviteeEmail='" + inviteeEmail + "', role=" + role + "}";
   }
 }

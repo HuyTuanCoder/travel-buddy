@@ -1,6 +1,8 @@
 package com.travelbuddy.itineraryservice.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.mockito.Mockito.when;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -12,6 +14,7 @@ import com.travelbuddy.itineraryservice.dto.UpsertSuggestionRequest;
 import com.travelbuddy.itineraryservice.exception.AccessDeniedException;
 import com.travelbuddy.itineraryservice.exception.ConflictException;
 import com.travelbuddy.itineraryservice.exception.InvalidRequestException;
+import com.travelbuddy.itineraryservice.directory.UserDirectory;
 import com.travelbuddy.itineraryservice.grpc.LocationGrpcClient;
 import com.travelbuddy.itineraryservice.mapper.ItineraryMapper;
 import com.travelbuddy.itineraryservice.model.CollaborationMode;
@@ -63,6 +66,7 @@ class SuggestionPersistenceTest {
   @Autowired private ItineraryService itineraryService;
   @Autowired private EntityManager entityManager;
   @MockitoBean private LocationGrpcClient locationGrpcClient;
+  @MockitoBean private UserDirectory userDirectory;
 
   private final ObjectMapper mapper = new ObjectMapper();
   private SuggestionService suggestions;
@@ -74,7 +78,7 @@ class SuggestionPersistenceTest {
   @BeforeEach
   void saveATripWithTwoDaysAndOneStop() {
     SuggestionStaleness staleness = new SuggestionStaleness(suggestionRepository, dayRepository, stopRepository, mapper);
-    suggestions = new SuggestionService(suggestionRepository, dayRepository, stopRepository, accessGuard, staleness, mapper);
+    suggestions = new SuggestionService(suggestionRepository, dayRepository, stopRepository, accessGuard, staleness, mapper, userDirectory);
 
     trip = new Itinerary();
     trip.setOwnerId(OWNER);
@@ -133,6 +137,20 @@ class SuggestionPersistenceTest {
     assertEquals(first.getId(), second.getId());
     assertEquals("11:30", second.getContent().get("edit").get("arrivalTime").asString());
     assertEquals(1, suggestions.list(trip.getId(), EDITOR).size());
+  }
+
+  @Test
+  void authorsAreNamedFromTheDirectoryAndStayUnnamedWhenItIsDown() {
+    suggestTime(EDITOR, "10:00");
+    suggestions.send(trip.getId(), EDITOR);
+
+    when(userDirectory.peopleById(org.mockito.ArgumentMatchers.anyCollection()))
+        .thenReturn(java.util.Map.of(EDITOR, new com.travelbuddy.itineraryservice.directory.UserDirectory.Person(EDITOR, "Alex", "alex@example.com")));
+    assertEquals("Alex", suggestions.list(trip.getId(), OWNER).get(0).getAuthorName());
+
+    // user-service down: the directory answers with an empty map and the list still loads
+    when(userDirectory.peopleById(org.mockito.ArgumentMatchers.anyCollection())).thenReturn(java.util.Map.of());
+    assertNull(suggestions.list(trip.getId(), OWNER).get(0).getAuthorName());
   }
 
   @Test

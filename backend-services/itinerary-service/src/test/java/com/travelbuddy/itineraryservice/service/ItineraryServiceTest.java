@@ -1,5 +1,6 @@
 package com.travelbuddy.itineraryservice.service;
 
+import com.travelbuddy.itineraryservice.directory.UserDirectory;
 import com.travelbuddy.itineraryservice.dto.BatchUpdateDayRequest;
 import com.travelbuddy.itineraryservice.dto.BatchUpdateItineraryRequest;
 import com.travelbuddy.itineraryservice.dto.BatchUpdateStopRequest;
@@ -61,6 +62,7 @@ class ItineraryServiceTest {
   @Mock private TripStopRepository stopRepository;
   @Mock private AccessGuard accessGuard;
   @Mock private LocationGrpcClient locationGrpcClient;
+  @Mock private UserDirectory userDirectory;
 
   private ItineraryService itineraryService;
   private Itinerary tripA;
@@ -70,7 +72,7 @@ class ItineraryServiceTest {
   void setUp() {
     itineraryService = new ItineraryService(
         itineraryRepository, memberRepository, invitationRepository, suggestionRepository,
-        dayRepository, stopRepository, new ItineraryMapper(), accessGuard, locationGrpcClient);
+        dayRepository, stopRepository, new ItineraryMapper(), accessGuard, locationGrpcClient, userDirectory);
 
     tripA = new Itinerary();
     tripA.setId(UUID.randomUUID());

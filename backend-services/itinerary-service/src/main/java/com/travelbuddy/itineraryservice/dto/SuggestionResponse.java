@@ -17,6 +17,8 @@ public class SuggestionResponse {
   private UUID id;
   private UUID itineraryId;
   private String authorId;
+  // The author's display name from user-service; null when it could not be reached
+  private String authorName;
   private boolean mine;
   private SuggestionKind kind;
   private UUID targetId;
@@ -38,6 +40,8 @@ public class SuggestionResponse {
   public void setItineraryId(UUID itineraryId) { this.itineraryId = itineraryId; }
   public String getAuthorId() { return authorId; }
   public void setAuthorId(String authorId) { this.authorId = authorId; }
+  public String getAuthorName() { return authorName; }
+  public void setAuthorName(String authorName) { this.authorName = authorName; }
   public boolean isMine() { return mine; }
   public void setMine(boolean mine) { this.mine = mine; }
   public SuggestionKind getKind() { return kind; }

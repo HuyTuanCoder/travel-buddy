@@ -77,6 +77,17 @@ public class GlobalExceptionHandler {
     return new ResponseEntity<>(errorResponse, HttpStatus.CONFLICT);
   }
 
+  // 503 — a service we depend on (user-service) is not answering
+  @ExceptionHandler(ServiceUnavailableException.class)
+  public ResponseEntity<Map<String, String>> handleUnavailable(ServiceUnavailableException ex) {
+    Map<String, String> errorResponse = new HashMap<>();
+    errorResponse.put("error", "Service Unavailable");
+    errorResponse.put("message", ex.getMessage());
+
+    log.warn("[Service Unavailable] {}", ex.getMessage());
+    return new ResponseEntity<>(errorResponse, HttpStatus.SERVICE_UNAVAILABLE);
+  }
+
   // Catch-all for any unhandled exceptions — prevents stack traces from leaking to the client
   @ExceptionHandler(Exception.class)
   public ResponseEntity<Map<String, String>> handleGeneric(Exception ex) {

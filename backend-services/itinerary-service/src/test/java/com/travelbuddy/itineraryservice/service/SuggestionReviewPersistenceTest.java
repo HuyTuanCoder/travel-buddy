@@ -10,6 +10,7 @@ import com.travelbuddy.itineraryservice.dto.UpsertSuggestionRequest;
 import com.travelbuddy.itineraryservice.exception.AccessDeniedException;
 import com.travelbuddy.itineraryservice.exception.ConflictException;
 import com.travelbuddy.itineraryservice.exception.OutdatedSuggestionException;
+import com.travelbuddy.itineraryservice.directory.UserDirectory;
 import com.travelbuddy.itineraryservice.grpc.LocationGrpcClient;
 import com.travelbuddy.itineraryservice.mapper.ItineraryMapper;
 import com.travelbuddy.itineraryservice.model.CollaborationMode;
@@ -59,6 +60,7 @@ class SuggestionReviewPersistenceTest {
   @Autowired private TimelineService timelineService;
   @Autowired private EntityManager entityManager;
   @MockitoBean private LocationGrpcClient locationGrpcClient;
+  @MockitoBean private UserDirectory userDirectory;
 
   private final ObjectMapper mapper = new ObjectMapper();
   private SuggestionService suggestions;
@@ -72,7 +74,7 @@ class SuggestionReviewPersistenceTest {
   @BeforeEach
   void saveATripWithTwoDaysAndTwoStops() {
     SuggestionStaleness staleness = new SuggestionStaleness(suggestionRepository, dayRepository, stopRepository, mapper);
-    suggestions = new SuggestionService(suggestionRepository, dayRepository, stopRepository, accessGuard, staleness, mapper);
+    suggestions = new SuggestionService(suggestionRepository, dayRepository, stopRepository, accessGuard, staleness, mapper, userDirectory);
     review = new SuggestionReviewService(
         suggestionRepository, dayRepository, stopRepository, timelineService, accessGuard, staleness, mapper);
 

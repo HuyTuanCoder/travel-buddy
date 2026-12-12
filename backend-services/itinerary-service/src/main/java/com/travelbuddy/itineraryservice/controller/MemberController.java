@@ -3,6 +3,7 @@ package com.travelbuddy.itineraryservice.controller;
 import com.travelbuddy.itineraryservice.dto.InvitationActionRequest;
 import com.travelbuddy.itineraryservice.dto.InviteRequest;
 import com.travelbuddy.itineraryservice.dto.MemberListResponse;
+import com.travelbuddy.itineraryservice.dto.PendingInvitationResponse;
 import com.travelbuddy.itineraryservice.service.MemberService;
 import jakarta.validation.Valid;
 import org.slf4j.Logger;
@@ -11,6 +12,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
 import java.util.UUID;
 
 @RestController
@@ -23,6 +25,15 @@ public class MemberController {
 
   public MemberController(MemberService memberService) {
     this.memberService = memberService;
+  }
+
+  // GET /itineraries/invitations/pending — the caller's invitation inbox
+  @GetMapping("/invitations/pending")
+  public ResponseEntity<List<PendingInvitationResponse>> pendingInvitations(
+      @RequestHeader("X-User-Id") String userId) {
+
+    log.info("[Controller] GET /itineraries/invitations/pending | userId={}", userId);
+    return ResponseEntity.ok(memberService.listPendingInvitations(userId));
   }
 
   // GET /itineraries/{id}/members — list confirmed members and pending invites

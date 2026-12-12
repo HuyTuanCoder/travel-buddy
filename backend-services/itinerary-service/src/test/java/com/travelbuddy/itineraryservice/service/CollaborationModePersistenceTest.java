@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import com.travelbuddy.itineraryservice.dto.ItineraryDetailResponse;
 import com.travelbuddy.itineraryservice.dto.UpdateItineraryRequest;
 import com.travelbuddy.itineraryservice.exception.AccessDeniedException;
+import com.travelbuddy.itineraryservice.directory.UserDirectory;
 import com.travelbuddy.itineraryservice.grpc.LocationGrpcClient;
 import com.travelbuddy.itineraryservice.mapper.ItineraryMapper;
 import com.travelbuddy.itineraryservice.model.CollaborationMode;
@@ -39,6 +40,7 @@ class CollaborationModePersistenceTest {
   @Autowired private AccessGuard accessGuard;
   @Autowired private EntityManager entityManager;
   @MockitoBean private LocationGrpcClient locationGrpcClient;
+  @MockitoBean private UserDirectory userDirectory;
 
   private Itinerary trip;
 
