@@ -56,18 +56,22 @@ public class AuthenticationFilter extends OncePerRequestFilter {
 
     // 3. VALIDATE: check the signature and expiry
     String userId = null;
+    String email = null;
     try {
       jwtUtil.validateToken(token);
       userId = jwtUtil.extractUserId(token);
+      email = jwtUtil.extractEmail(token);
     } catch (Exception e) {
       // If expired or tampered with, kill the request right here
       response.sendError(HttpStatus.UNAUTHORIZED.value(), "Token is invalid or expired");
       return;
     }
 
-    // 4. PASSED: Forward the request to the downstream microservice with X-User-Id
+    // 4. PASSED: Forward the request to the downstream microservice with X-User-Id and X-User-Email.
+    // The email header is always set (empty when the token has none) so a client-sent copy never gets through.
     MutableHttpServletRequest mutableRequest = new MutableHttpServletRequest(request);
     mutableRequest.putHeader("X-User-Id", userId);
+    mutableRequest.putHeader("X-User-Email", email == null ? "" : email);
     
     filterChain.doFilter(mutableRequest, response);
   }
