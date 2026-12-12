@@ -367,7 +367,9 @@ class TimelineServiceTest {
 
     assertEquals(2, day1.getDayNumber());
     assertEquals(1, day2.getDayNumber());
-    verify(dayRepository).saveAndFlush(day1);
+    // day1 is flushed twice (parked, then moved into day2's old number) and day2 once in between
+    verify(dayRepository, times(2)).saveAndFlush(day1);
+    verify(dayRepository).saveAndFlush(day2);
     verify(accessGuard, atLeastOnce()).verifyEditPermission(itinerary.getId(), "u1");
 
     SwapDaysRequest sameReq = new SwapDaysRequest();

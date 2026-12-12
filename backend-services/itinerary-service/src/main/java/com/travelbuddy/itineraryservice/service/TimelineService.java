@@ -321,13 +321,16 @@ public class TimelineService {
     Integer origDay1 = day1.getDayNumber();
     Integer origDay2 = day2.getDayNumber();
 
-    // Two-phase negative offset prevents UNIQUE(itinerary_id, day_number) constraint collisions
+    // Three flushed steps, because UNIQUE(itinerary_id, day_number) is checked after every single UPDATE:
+    // park day1 on a free negative number, move day2 into day1's old number, then day1 into day2's old number.
     day1.setDayNumber(-Math.abs(origDay1) - 1000);
     dayRepository.saveAndFlush(day1);
 
-    day1.setDayNumber(origDay2);
     day2.setDayNumber(origDay1);
-    dayRepository.saveAll(List.of(day1, day2));
+    dayRepository.saveAndFlush(day2);
+
+    day1.setDayNumber(origDay2);
+    dayRepository.saveAndFlush(day1);
     
     log.info("[swapDays] <<< Output: day {} and day {} swapped", request.getDayA(), request.getDayB());
   }

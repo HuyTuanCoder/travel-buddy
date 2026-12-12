@@ -116,6 +116,16 @@ class BatchUpdatePersistenceTest {
   }
 
   @Test
+  void swappingDaysThroughTheTimelineSucceedsAgainstTheUniqueDayNumberIndex() {
+    timelineService.swapDays(trip.getId(), new com.travelbuddy.itineraryservice.dto.SwapDaysRequest(1, 2), OWNER);
+    entityManager.flush();
+    entityManager.clear();
+
+    assertEquals(2, entityManager.find(ItineraryDay.class, first.getId()).getDayNumber());
+    assertEquals(1, entityManager.find(ItineraryDay.class, second.getId()).getDayNumber());
+  }
+
+  @Test
   void aNewDayKeepsItsDate() {
     BatchUpdateDayRequest added = dayRequest("temp-day-1", 3);
     added.setScheduledDate(LocalDate.of(2026, 12, 22));
