@@ -2,6 +2,7 @@ package com.travelbuddy.itineraryservice.controller;
 
 import com.travelbuddy.itineraryservice.dto.SuggestionResponse;
 import com.travelbuddy.itineraryservice.dto.UpsertSuggestionRequest;
+import com.travelbuddy.itineraryservice.service.SuggestionReviewService;
 import com.travelbuddy.itineraryservice.service.SuggestionService;
 import jakarta.validation.Valid;
 import org.slf4j.Logger;
@@ -19,9 +20,11 @@ public class SuggestionController {
   private static final Logger log = LoggerFactory.getLogger(SuggestionController.class);
 
   private final SuggestionService suggestionService;
+  private final SuggestionReviewService reviewService;
 
-  public SuggestionController(SuggestionService suggestionService) {
+  public SuggestionController(SuggestionService suggestionService, SuggestionReviewService reviewService) {
     this.suggestionService = suggestionService;
+    this.reviewService = reviewService;
   }
 
   // GET /itineraries/{id}/suggestions — the caller's own suggestions plus everyone's sent ones
@@ -85,5 +88,25 @@ public class SuggestionController {
     log.info("[Controller] DELETE /itineraries/suggestions/{} | userId={}", suggestionId, userId);
     suggestionService.delete(suggestionId, userId);
     return ResponseEntity.noContent().build();
+  }
+
+  // POST /itineraries/suggestions/{suggestionId}/accept — apply a sent suggestion to the itinerary
+  @PostMapping("/suggestions/{suggestionId}/accept")
+  public ResponseEntity<SuggestionResponse> accept(
+      @PathVariable UUID suggestionId,
+      @RequestHeader("X-User-Id") String userId) {
+
+    log.info("[Controller] POST /itineraries/suggestions/{}/accept | userId={}", suggestionId, userId);
+    return ResponseEntity.ok(reviewService.accept(suggestionId, userId));
+  }
+
+  // POST /itineraries/suggestions/{suggestionId}/reject — decline a sent suggestion
+  @PostMapping("/suggestions/{suggestionId}/reject")
+  public ResponseEntity<SuggestionResponse> reject(
+      @PathVariable UUID suggestionId,
+      @RequestHeader("X-User-Id") String userId) {
+
+    log.info("[Controller] POST /itineraries/suggestions/{}/reject | userId={}", suggestionId, userId);
+    return ResponseEntity.ok(reviewService.reject(suggestionId, userId));
   }
 }

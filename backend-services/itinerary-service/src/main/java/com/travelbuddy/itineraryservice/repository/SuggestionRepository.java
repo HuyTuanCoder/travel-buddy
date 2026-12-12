@@ -3,7 +3,9 @@ package com.travelbuddy.itineraryservice.repository;
 import com.travelbuddy.itineraryservice.model.Suggestion;
 import com.travelbuddy.itineraryservice.model.SuggestionKind;
 import com.travelbuddy.itineraryservice.model.SuggestionStatus;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -27,6 +29,14 @@ public interface SuggestionRepository extends JpaRepository<Suggestion, UUID> {
   // One person has at most one live suggestion per target: look it up so a second change updates it
   Optional<Suggestion> findFirstByItineraryIdAndAuthorIdAndKindAndTargetIdAndStatusIn(
       UUID itineraryId, String authorId, SuggestionKind kind, UUID targetId, Collection<SuggestionStatus> statuses);
+
+  /**
+   * Loads a suggestion holding a write lock until the transaction ends. Used by accept and reject so two
+   * reviewers acting on the same suggestion are serialized: the second one then sees it already resolved.
+   */
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  @Query("SELECT s FROM Suggestion s WHERE s.id = :id")
+  Optional<Suggestion> findByIdForUpdate(@Param("id") UUID id);
 
   // Cascade delete: remove all suggestions when a trip is deleted
   @Modifying

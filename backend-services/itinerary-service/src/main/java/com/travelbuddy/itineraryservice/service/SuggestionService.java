@@ -52,25 +52,30 @@ public class SuggestionService {
   private final ItineraryDayRepository dayRepository;
   private final TripStopRepository stopRepository;
   private final AccessGuard accessGuard;
+  private final SuggestionStaleness staleness;
   private final ObjectMapper mapper;
 
   public SuggestionService(SuggestionRepository suggestionRepository,
                            ItineraryDayRepository dayRepository,
                            TripStopRepository stopRepository,
                            AccessGuard accessGuard,
+                           SuggestionStaleness staleness,
                            ObjectMapper mapper) {
     this.suggestionRepository = suggestionRepository;
     this.dayRepository = dayRepository;
     this.stopRepository = stopRepository;
     this.accessGuard = accessGuard;
+    this.staleness = staleness;
     this.mapper = mapper;
   }
 
   // ==================== GET /itineraries/{id}/suggestions ====================
 
-  @Transactional(readOnly = true)
+  // Not read-only: listing first marks suggestions whose target changed as OUTDATED, and saves that
+  @Transactional
   public List<SuggestionResponse> list(UUID itineraryId, String userId) {
     accessGuard.verifyMembership(itineraryId, userId);
+    staleness.refresh(itineraryId);
     List<SuggestionResponse> visible = new ArrayList<>();
     for (Suggestion suggestion : suggestionRepository.findByItineraryIdOrderByCreatedAtAsc(itineraryId)) {
       boolean mine = suggestion.getAuthorId().equals(userId);
@@ -93,7 +98,6 @@ public class SuggestionService {
     SuggestionKind kind = request.getKind();
     validate(itineraryId, kind, request.getTargetId(), request.getContent());
     String content = request.getContent().toString();
-    String base = snapshotBase(itineraryId, kind, request.getTargetId(), request.getContent());
 
     Suggestion suggestion = findLiveToUpdate(itineraryId, request, userId);
     if (suggestion == null) {
@@ -104,9 +108,12 @@ public class SuggestionService {
       suggestion.setTargetId(request.getTargetId());
       suggestion.setStatus(SuggestionStatus.UNSENT);
     }
-    // A sent suggestion stays PENDING with its sent version intact: the new content waits for the next Send
+    // A sent suggestion stays PENDING with its sent version intact: the new content waits for the next Send.
+    // Its base stays too, because it guards the sent version that reviewers can accept; Send refreshes it.
     suggestion.setContent(content);
-    suggestion.setBase(base);
+    if (suggestion.getStatus() == SuggestionStatus.UNSENT) {
+      suggestion.setBase(snapshotBase(itineraryId, kind, request.getTargetId(), request.getContent()));
+    }
     return toResponse(suggestionRepository.save(suggestion), true);
   }
 
@@ -380,7 +387,7 @@ public class SuggestionService {
         if (content.has("edit")) {
           for (String field : EDITABLE_STOP_FIELDS) {
             if (content.get("edit").has(field)) {
-              putNullable(edit, field, currentValue(stop, field));
+              putNullable(edit, field, SuggestionStaleness.currentValue(stop, field));
             }
           }
         }
@@ -406,18 +413,6 @@ public class SuggestionService {
     } else {
       node.put(field, value);
     }
-  }
-
-  // A stop's current value for one editable field, in the same text form a suggestion carries it
-  private String currentValue(TripStop stop, String field) {
-    return switch (field) {
-      case "arrivalTime" -> stop.getArrivalTime() == null ? null : stop.getArrivalTime().toString();
-      case "departureTime" -> stop.getDepartureTime() == null ? null : stop.getDepartureTime().toString();
-      case "estimatedCost" -> stop.getEstimatedCost() == null ? null : stop.getEstimatedCost().toPlainString();
-      case "userNotes" -> stop.getUserNotes();
-      case "stopType" -> stop.getStopType() == null ? null : stop.getStopType().name();
-      default -> null;
-    };
   }
 
   // ==================== Mapping ====================

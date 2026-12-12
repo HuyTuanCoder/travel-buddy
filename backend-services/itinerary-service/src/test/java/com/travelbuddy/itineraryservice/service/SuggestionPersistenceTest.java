@@ -73,7 +73,8 @@ class SuggestionPersistenceTest {
 
   @BeforeEach
   void saveATripWithTwoDaysAndOneStop() {
-    suggestions = new SuggestionService(suggestionRepository, dayRepository, stopRepository, accessGuard, mapper);
+    SuggestionStaleness staleness = new SuggestionStaleness(suggestionRepository, dayRepository, stopRepository, mapper);
+    suggestions = new SuggestionService(suggestionRepository, dayRepository, stopRepository, accessGuard, staleness, mapper);
 
     trip = new Itinerary();
     trip.setOwnerId(OWNER);
