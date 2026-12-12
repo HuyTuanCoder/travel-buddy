@@ -5,10 +5,11 @@ import { makeTrip } from '@/test/fixtures'
 import { itWithJava, javaDto, javaEnum } from '@/test/javaContract'
 import { COLLABORATION_MODES, SUGGESTION_KINDS, SUGGESTION_STATUSES } from '@/types/suggestionTypes'
 import api from './api'
-import { loginUser, registerUser } from './authService'
+import { changePassword, loginUser, registerUser } from './authService'
 import { chatService } from './chatService'
 import * as itinerary from './itinerary/itineraryService'
 import * as members from './itinerary/memberService'
+import { getMyProfile } from './userService'
 import * as suggestions from './itinerary/suggestionService'
 import * as timeline from './itinerary/timelineService'
 
@@ -30,6 +31,7 @@ const body = { any: 'value' } as any
 const requests: [string, () => Promise<unknown>, string, string][] = [
   ['registerUser', () => registerUser(body), 'post', '/auth/register'],
   ['loginUser', () => loginUser(body), 'post', '/auth/login'],
+  ['changePassword', () => changePassword(body), 'put', '/auth/password'],
   ['createItinerary', () => itinerary.createItinerary(body), 'post', '/itineraries'],
   ['listItineraries', () => itinerary.listItineraries(), 'get', '/itineraries'],
   ['getItineraryDetail', () => itinerary.getItineraryDetail('t'), 'get', '/itineraries/t'],
@@ -38,6 +40,8 @@ const requests: [string, () => Promise<unknown>, string, string][] = [
   ['batchUpdateItinerary', () => itinerary.batchUpdateItinerary('t', body), 'post', '/itineraries/t/batch-update'],
   ['getMembers', () => members.getMembers('t'), 'get', '/itineraries/t/members'],
   ['inviteMember', () => members.inviteMember('t', body), 'post', '/itineraries/t/invitations'],
+  ['listPendingInvitations', () => members.listPendingInvitations(), 'get', '/itineraries/invitations/pending'],
+  ['getMyProfile', () => getMyProfile(), 'get', '/users/me'],
   ['respondToInvitation', () => members.respondToInvitation('i', body), 'put', '/itineraries/invitations/i/respond'],
   ['removeMember', () => members.removeMember('t', 'u'), 'delete', '/itineraries/t/members/u'],
   ['updateMemberRole', () => members.updateMemberRole('t', 'u', 'EDITOR'), 'put', '/itineraries/t/members/u/role'],
@@ -129,6 +133,19 @@ describe('requests match the Java classes that receive them', () => {
     expect(javaDto('UpsertSuggestionRequest').fields).toEqual(['id', 'kind', 'targetId', 'content'])
     expect(javaDto('UpsertSuggestionRequest').required).toEqual(['kind', 'content'])
     expect(javaDto('UpdateItineraryRequest').fields).toContain('collaborationMode')
+    // An invitation names the person by exactly one of these
+    expect(javaDto('InviteRequest').fields).toEqual(['inviteeUserId', 'inviteeEmail', 'role'])
+  })
+
+  itWithJava('sends the destination and date fields the server reads, and gets them back', () => {
+    const where = ['destinationName', 'destinationPlaceId', 'startDate', 'endDate']
+    expect(javaDto('CreateItineraryRequest').fields).toEqual(expect.arrayContaining(where))
+    expect(javaDto('UpdateItineraryRequest').fields).toEqual(expect.arrayContaining([...where, 'confirmRemoveDays']))
+    for (const response of ['ItineraryResponse', 'ItinerarySummaryResponse', 'ItineraryDetailResponse']) {
+      expect(javaDto(response).fields).toEqual(expect.arrayContaining(where))
+    }
+    // Dates are optional: only the title and timezone are required to create a trip
+    expect(javaDto('CreateItineraryRequest').required).toEqual(['title', 'timezone'])
   })
 
   // The AI's add tool also allows UNKNOWN (ai-agent-fastapi/src/agent/tools/draft.py).

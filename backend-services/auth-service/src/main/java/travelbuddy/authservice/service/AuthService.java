@@ -5,14 +5,19 @@ import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import travelbuddy.authservice.dto.AuthResponse;
+import travelbuddy.authservice.dto.ChangePasswordRequest;
 import travelbuddy.authservice.dto.LoginRequest;
 import travelbuddy.authservice.dto.RegisterRequest;
 import travelbuddy.authservice.exception.EmailAlreadyExistsException;
+import travelbuddy.authservice.exception.WrongPasswordException;
 import travelbuddy.authservice.mapper.CredentialMapper;
 import travelbuddy.authservice.model.Credential;
 import travelbuddy.authservice.repository.CredentialRepository;
 import travelbuddy.authservice.util.JwtService;
+
+import java.util.UUID;
 
 @Service
 public class AuthService {
@@ -64,5 +69,23 @@ public class AuthService {
     // 3. Generate and return the JWT
     String token = jwtService.generateToken(credential);
     return new AuthResponse(token);
+  }
+
+  /**
+   * Sets a new password for a signed-in user who knows the current one. Other devices stay signed in
+   * until their token expires: tokens are stateless.
+   *
+   * @throws WrongPasswordException when the current password does not match
+   */
+  @Transactional
+  public void changePassword(UUID userId, ChangePasswordRequest request) {
+    Credential credential = repository.findById(userId)
+        .orElseThrow(() -> new BadCredentialsException("Invalid email or password"));
+
+    if (!passwordEncoder.matches(request.getCurrentPassword(), credential.getPasswordHash())) {
+      throw new WrongPasswordException();
+    }
+    credential.setPasswordHash(passwordEncoder.encode(request.getNewPassword()));
+    repository.save(credential);
   }
 }

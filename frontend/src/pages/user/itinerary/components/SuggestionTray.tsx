@@ -46,7 +46,7 @@ export function SuggestionRow({ suggestion, review }: { suggestion: SuggestionRe
     <div className="flex items-start justify-between gap-2 rounded-lg border border-violet-200 bg-violet-50/70 px-2.5 py-1.5">
       <div className="min-w-0">
         <p className="truncate text-[11px] font-semibold text-violet-800">
-          {suggestion.mine ? 'You' : suggestion.authorId} · sent · waiting
+          {suggestion.mine ? 'You' : (suggestion.authorName ?? suggestion.authorId)} · sent · waiting
         </p>
         <div className="mt-1 flex flex-wrap gap-1">
           {(expanded ? chips : chips.slice(0, MAX_CHIPS)).map((chip) => (

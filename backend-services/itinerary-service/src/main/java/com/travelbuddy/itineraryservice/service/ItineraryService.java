@@ -1,6 +1,9 @@
 package com.travelbuddy.itineraryservice.service;
 
+import com.travelbuddy.itineraryservice.directory.UserDirectory;
 import com.travelbuddy.itineraryservice.dto.*;
+import com.travelbuddy.itineraryservice.exception.DaysHaveStopsException;
+import com.travelbuddy.itineraryservice.exception.InvalidRequestException;
 import com.travelbuddy.itineraryservice.exception.AccessDeniedException;
 import com.travelbuddy.itineraryservice.mapper.ItineraryMapper;
 import com.travelbuddy.itineraryservice.model.*;
@@ -13,8 +16,11 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
+import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -32,6 +38,7 @@ public class ItineraryService {
   private final ItineraryMapper mapper;
   private final AccessGuard accessGuard;
   private final LocationGrpcClient locationGrpcClient;
+  private final UserDirectory userDirectory;
 
   public ItineraryService(ItineraryRepository itineraryRepository,
                           ItineraryMemberRepository memberRepository,
@@ -41,7 +48,8 @@ public class ItineraryService {
                           TripStopRepository stopRepository,
                           ItineraryMapper mapper,
                           AccessGuard accessGuard,
-                          LocationGrpcClient locationGrpcClient) {
+                          LocationGrpcClient locationGrpcClient,
+                          UserDirectory userDirectory) {
     this.itineraryRepository = itineraryRepository;
     this.memberRepository = memberRepository;
     this.invitationRepository = invitationRepository;
@@ -51,6 +59,7 @@ public class ItineraryService {
     this.mapper = mapper;
     this.accessGuard = accessGuard;
     this.locationGrpcClient = locationGrpcClient;
+    this.userDirectory = userDirectory;
   }
 
   // ==================== POST /itineraries ====================
@@ -58,6 +67,10 @@ public class ItineraryService {
   @Transactional
   public ItineraryResponse createItinerary(CreateItineraryRequest request, String userId) {
     log.info("[createItinerary] >>> Input: {}, userId={}", request, userId);
+
+    // 0. Check the dates and destination before anything is written
+    int dayCount = TripRange.validatedDayCount(request.getStartDate(), request.getEndDate());
+    requireNameWithPlaceId(request.getDestinationName(), request.getDestinationPlaceId());
 
     // 1. Map the request to a new itinerary entity and persist it
     Itinerary itinerary = mapper.toEntity(request, userId);
@@ -70,6 +83,9 @@ public class ItineraryService {
     ownerMember.setRole(MemberRole.OWNER);
     // joinedAt set automatically by @PrePersist
     memberRepository.save(ownerMember);
+
+    // 2b. A trip with dates starts with one dated day per date
+    appendDays(savedItinerary, 0, 0, dayCount, request.getStartDate());
 
     // 3. Map to response and return
     ItineraryResponse response = mapper.toItineraryResponse(savedItinerary);
@@ -129,6 +145,10 @@ public class ItineraryService {
 
     // 6. Assemble the full nested response, injecting location data into stops
     ItineraryDetailResponse response = mapper.toDetailResponse(itinerary, members, days, stopsByDayId, locationData);
+    // Names come from user-service in one call; a failed lookup leaves them null and the page shows ids
+    Map<String, UserDirectory.Person> people = userDirectory.peopleById(
+        members.stream().map(ItineraryMember::getUserId).toList());
+    response.getMembers().forEach(m -> MemberService.nameMember(m, people.get(m.getUserId())));
     members.stream()
         .filter(member -> member.getUserId().equals(userId))
         .findFirst()
@@ -155,6 +175,27 @@ public class ItineraryService {
       itinerary.setCollaborationMode(request.getCollaborationMode());
     }
 
+    // Where the trip goes and when is the owner's decision. Everything is checked before anything changes.
+    boolean movesDates = request.getStartDate() != null || request.getEndDate() != null;
+    if (movesDates || request.getDestinationName() != null || request.getDestinationPlaceId() != null) {
+      accessGuard.verifyOwnership(itineraryId, userId);
+    }
+    int newDayCount = TripRange.validatedDayCount(request.getStartDate(), request.getEndDate());
+    requireNameWithPlaceId(
+        request.getDestinationName() != null ? request.getDestinationName() : itinerary.getDestinationName(),
+        request.getDestinationPlaceId() != null ? request.getDestinationPlaceId() : itinerary.getDestinationPlaceId());
+    if (movesDates) {
+      redateDays(itinerary, newDayCount, request.getStartDate(), Boolean.TRUE.equals(request.getConfirmRemoveDays()));
+      itinerary.setStartDate(request.getStartDate());
+      itinerary.setEndDate(request.getEndDate());
+    }
+    if (request.getDestinationName() != null) {
+      itinerary.setDestinationName(request.getDestinationName());
+    }
+    if (request.getDestinationPlaceId() != null) {
+      itinerary.setDestinationPlaceId(request.getDestinationPlaceId());
+    }
+
     // 3. Apply only the non-null fields from the request (partial update)
     if (request.getTitle() != null) {
       itinerary.setTitle(request.getTitle());
@@ -171,6 +212,64 @@ public class ItineraryService {
     ItineraryResponse response = mapper.toItineraryResponse(updatedItinerary);
     log.info("[updateItinerary] <<< Output: {}", response);
     return response;
+  }
+
+  // ==================== trip dates ====================
+
+  /** A place id with no name would show as an empty destination. */
+  private static void requireNameWithPlaceId(String name, String placeId) {
+    if (placeId != null && !placeId.isBlank() && (name == null || name.isBlank())) {
+      throw new InvalidRequestException("A destination needs a name");
+    }
+  }
+
+  /**
+   * Makes the trip's days match a new date range. The days keep their order: the first day gets the start
+   * date, the next the day after, and so on. A longer range appends empty days; a shorter one removes the
+   * last days, but only empty ones unless the caller confirmed.
+   *
+   * <p>Removing and appending never happen in one call, so the unique (trip, day number) index is never
+   * hit by an insert that Hibernate flushes before the matching delete.
+   */
+  private void redateDays(Itinerary itinerary, int newDayCount, LocalDate start, boolean confirmRemoval) {
+    List<ItineraryDay> days = dayRepository.findByItineraryIdOrderByDayNumberAsc(itinerary.getId());
+    int kept = Math.min(newDayCount, days.size());
+
+    List<ItineraryDay> removed = days.subList(kept, days.size());
+    if (!removed.isEmpty()) {
+      List<UUID> removedIds = removed.stream().map(ItineraryDay::getId).toList();
+      List<TripStop> removedStops = stopRepository.findByItineraryDayIdInOrderByVisitOrderAsc(removedIds);
+      Set<UUID> withStops = removedStops.stream()
+          .map(stop -> stop.getItineraryDay().getId())
+          .collect(Collectors.toSet());
+      if (!withStops.isEmpty() && !confirmRemoval) {
+        throw new DaysHaveStopsException(removed.stream()
+            .filter(day -> withStops.contains(day.getId()))
+            .map(ItineraryDay::getDayNumber)
+            .toList());
+      }
+      // Delete the loaded stop entities, not a bulk query: the stops are already in this session, and
+      // leaving them there while their day is deleted would fail at flush. Stops first, then days.
+      stopRepository.deleteAll(removedStops);
+      dayRepository.deleteAll(new ArrayList<>(removed));
+    }
+
+    for (int i = 0; i < kept; i++) {
+      days.get(i).setScheduledDate(start.plusDays(i));
+    }
+    int lastKeptNumber = kept == 0 ? 0 : days.get(kept - 1).getDayNumber();
+    appendDays(itinerary, kept, lastKeptNumber, newDayCount, start);
+  }
+
+  /** Adds empty dated days for positions from..to-1, numbered after lastNumber. Does nothing when from >= to. */
+  private void appendDays(Itinerary itinerary, int from, int lastNumber, int to, LocalDate start) {
+    for (int i = from; i < to; i++) {
+      ItineraryDay day = new ItineraryDay();
+      day.setItinerary(itinerary);
+      day.setDayNumber(lastNumber + (i - from) + 1);
+      day.setScheduledDate(start.plusDays(i));
+      dayRepository.save(day);
+    }
   }
 
   // ==================== BATCH UPDATE /itineraries/{id}/batch-update ====================

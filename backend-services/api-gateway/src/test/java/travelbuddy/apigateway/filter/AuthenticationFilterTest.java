@@ -62,6 +62,44 @@ class AuthenticationFilterTest {
         .compact();
   }
 
+  private String tokenWithEmail(String userId, String email) {
+    Key key = Keys.hmacShaKeyFor(Decoders.BASE64.decode(SECRET_BASE64));
+    long now = System.currentTimeMillis();
+    return Jwts.builder()
+        .setSubject(userId)
+        .claim("email", email)
+        .setIssuedAt(new Date(now - 10_000L))
+        .setExpiration(new Date(now + 60_000L))
+        .signWith(key, SignatureAlgorithm.HS256)
+        .compact();
+  }
+
+  @Test
+  void doFilter_forwardsTheEmailFromTheTokenAndReplacesASpoofedCopy() throws ServletException, IOException {
+    MockHttpServletRequest request = new MockHttpServletRequest("GET", "/users/me");
+    request.addHeader(HttpHeaders.AUTHORIZATION, "Bearer " + tokenWithEmail("user-1", "nhu@example.com"));
+    request.addHeader("x-user-email", "attacker@example.com");
+    MockFilterChain chain = new MockFilterChain();
+
+    filter.doFilter(request, new MockHttpServletResponse(), chain);
+
+    HttpServletRequest forwarded = (HttpServletRequest) chain.getRequest();
+    assertEquals("nhu@example.com", forwarded.getHeader("X-User-Email"));
+    assertEquals(List.of("nhu@example.com"), Collections.list(forwarded.getHeaders("x-user-email")));
+  }
+
+  @Test
+  void doFilter_sendsAnEmptyEmailWhenTheTokenHasNoneInsteadOfTheClientsCopy() throws ServletException, IOException {
+    MockHttpServletRequest request = new MockHttpServletRequest("GET", "/users/me");
+    request.addHeader(HttpHeaders.AUTHORIZATION, "Bearer " + validToken("user-1", 60_000L));
+    request.addHeader("X-User-Email", "attacker@example.com");
+    MockFilterChain chain = new MockFilterChain();
+
+    filter.doFilter(request, new MockHttpServletResponse(), chain);
+
+    assertEquals("", ((HttpServletRequest) chain.getRequest()).getHeader("X-User-Email"));
+  }
+
   @ParameterizedTest
   @ValueSource(strings = {
       "/auth/login",
@@ -77,6 +115,20 @@ class AuthenticationFilterTest {
 
     assertNotNull(chain.getRequest());
     assertEquals(HttpStatus.OK.value(), response.getStatus());
+  }
+
+  // Every /auth path used to skip the token; only login and register still do
+  @ParameterizedTest
+  @ValueSource(strings = {"/auth", "/authx", "/auth/", "/auth/me", "/auth/login/extra", "/auth/register/"})
+  void doFilter_asksAnyOtherAuthPathForAToken(String path) throws ServletException, IOException {
+    MockHttpServletRequest request = new MockHttpServletRequest("POST", path);
+    MockHttpServletResponse response = new MockHttpServletResponse();
+    MockFilterChain chain = new MockFilterChain();
+
+    filter.doFilter(request, response, chain);
+
+    assertEquals(HttpStatus.UNAUTHORIZED.value(), response.getStatus());
+    assertNull(chain.getRequest());
   }
 
   @ParameterizedTest

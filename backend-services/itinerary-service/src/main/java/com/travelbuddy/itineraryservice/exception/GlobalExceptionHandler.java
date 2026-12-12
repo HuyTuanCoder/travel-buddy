@@ -77,6 +77,29 @@ public class GlobalExceptionHandler {
     return new ResponseEntity<>(errorResponse, HttpStatus.CONFLICT);
   }
 
+  // 409 — shortening a trip would remove days that have stops; the body lists them so the UI can ask
+  @ExceptionHandler(DaysHaveStopsException.class)
+  public ResponseEntity<Map<String, Object>> handleDaysHaveStops(DaysHaveStopsException ex) {
+    Map<String, Object> errorResponse = new HashMap<>();
+    errorResponse.put("error", "Conflict");
+    errorResponse.put("message", ex.getMessage());
+    errorResponse.put("daysWithStops", ex.getDayNumbers());
+
+    log.warn("[Conflict] {}", ex.getMessage());
+    return new ResponseEntity<>(errorResponse, HttpStatus.CONFLICT);
+  }
+
+  // 503 — a service we depend on (user-service) is not answering
+  @ExceptionHandler(ServiceUnavailableException.class)
+  public ResponseEntity<Map<String, String>> handleUnavailable(ServiceUnavailableException ex) {
+    Map<String, String> errorResponse = new HashMap<>();
+    errorResponse.put("error", "Service Unavailable");
+    errorResponse.put("message", ex.getMessage());
+
+    log.warn("[Service Unavailable] {}", ex.getMessage());
+    return new ResponseEntity<>(errorResponse, HttpStatus.SERVICE_UNAVAILABLE);
+  }
+
   // Catch-all for any unhandled exceptions — prevents stack traces from leaking to the client
   @ExceptionHandler(Exception.class)
   public ResponseEntity<Map<String, String>> handleGeneric(Exception ex) {

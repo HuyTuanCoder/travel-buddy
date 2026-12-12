@@ -30,6 +30,8 @@ public class SecurityConfig {
         .authorizeHttpRequests(auth -> auth
             // Leave the door completely open for login and registration
             .requestMatchers("/auth/login", "/auth/register").permitAll()
+            // The gateway has already checked the token for this one and sends X-User-Id
+            .requestMatchers("/auth/password").permitAll()
             // Any other endpoint in this service requires a valid token
             .anyRequest().authenticated()
         )

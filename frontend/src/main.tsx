@@ -14,6 +14,7 @@ import ItineraryDetailPage from '@/pages/user/itinerary/ItineraryDetailPage'
 // Route Protection Setup
 import ProtectedRoute from '@/components/ProtectedRoute.tsx'
 import { AuthProvider } from '@/contexts/AuthContext.tsx'
+import { CurrentUserProvider } from '@/contexts/CurrentUserContext.tsx'
 import RootLayout from '@/components/layout/RootLayout.tsx'
 
 const router = createBrowserRouter([
@@ -56,7 +57,9 @@ const router = createBrowserRouter([
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <AuthProvider>
-      <RouterProvider router={router} />
+      <CurrentUserProvider>
+        <RouterProvider router={router} />
+      </CurrentUserProvider>
     </AuthProvider>
   </StrictMode>,
 )

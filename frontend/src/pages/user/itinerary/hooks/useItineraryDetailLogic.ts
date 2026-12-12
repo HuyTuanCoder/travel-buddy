@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback, useRef, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { useCurrentUser } from '@/contexts/CurrentUserContext'
 import { getItineraryDetail, updateItinerary, deleteItinerary, batchUpdateItinerary } from '@/services/itinerary/itineraryService'
 import { getMembers, inviteMember, removeMember, updateMemberRole, transferOwnership } from '@/services/itinerary/memberService'
 import { addDay, removeDay, addStop, updateStop, removeStop, reorderStops, moveStop, swapDays } from '@/services/itinerary/timelineService'
@@ -15,6 +16,7 @@ import {
 } from '@/services/itinerary/suggestionService'
 import { applyDraftAction, renumberStops } from '../utils/draftReducer'
 import { getPermissions } from '../utils/permissions'
+import type { DatesSaveResult } from '../utils/tripDates'
 import {
   boardMarks,
   countUnsent,
@@ -144,6 +146,7 @@ export function useItineraryDetailLogic(itineraryId: string) {
   const [addStopDayId, setAddStopDayId] = useState<string | null>(null)
 
   const navigate = useNavigate()
+  const { profile } = useCurrentUser()
 
   // ==================== Data Fetching ====================
 
@@ -202,6 +205,19 @@ export function useItineraryDetailLogic(itineraryId: string) {
         ...prev,
         error: err?.message ?? 'Failed to update trip.',
       }))
+    }
+  }
+
+  // Change where and when. The caller needs to know about a 409 (days with stops) to ask first, so this
+  // reports the outcome instead of putting it in the page's error banner.
+  const handleUpdateDates = async (payload: UpdateItineraryRequest): Promise<DatesSaveResult> => {
+    try {
+      await updateItinerary(itineraryId, payload)
+      await fetchDetail() // The days changed with the dates
+      return { kind: 'saved' }
+    } catch (err: any) {
+      if (Array.isArray(err?.daysWithStops)) return { kind: 'needs-confirmation', dayNumbers: err.daysWithStops }
+      return { kind: 'failed', message: err?.message ?? 'Could not change the dates.' }
     }
   }
 
@@ -719,10 +735,10 @@ export function useItineraryDetailLogic(itineraryId: string) {
 
   // ==================== Member Actions ====================
 
-  // Invite a user to the trip
-  const handleInvite = async (inviteeUserId: string, role: MemberRole) => {
+  // Invite a person to the trip by the email of their account
+  const handleInvite = async (inviteeEmail: string, role: MemberRole) => {
     try {
-      const payload: InviteRequest = { inviteeUserId, role }
+      const payload: InviteRequest = { inviteeEmail, role }
       await inviteMember(itineraryId, payload)
       // Refetch members to show the new pending invitation
       const memberList = await getMembers(itineraryId)
@@ -739,6 +755,11 @@ export function useItineraryDetailLogic(itineraryId: string) {
   const handleRemoveMember = async (targetUserId: string) => {
     try {
       await removeMember(itineraryId, targetUserId)
+      // Leaving ends this person's access, so there is no trip page left to refresh
+      if (profile && targetUserId === profile.id) {
+        navigate('/trips')
+        return
+      }
       const memberList = await getMembers(itineraryId)
       setState((prev) => ({ ...prev, members: memberList }))
     } catch (err: any) {
@@ -811,6 +832,7 @@ export function useItineraryDetailLogic(itineraryId: string) {
 
     // Itinerary actions
     handleUpdateItinerary,
+    handleUpdateDates,
     handleDeleteItinerary,
 
     // Day actions
@@ -834,6 +856,7 @@ export function useItineraryDetailLogic(itineraryId: string) {
     handleDraftUpdate,
 
     // Member actions
+    currentUserId: profile?.id,
     handleInvite,
     handleRemoveMember,
     handleUpdateMemberRole,

@@ -15,8 +15,17 @@ public class InvitationResponse {
   private String userId;
   private MemberRole role;
   private Instant invitedAt;
+  // The invited person's name and email, from user-service; null when it could not be reached
+  private String displayName;
+  private String email;
 
   public InvitationResponse() {}
+
+  public String getDisplayName() { return displayName; }
+  public void setDisplayName(String displayName) { this.displayName = displayName; }
+
+  public String getEmail() { return email; }
+  public void setEmail(String email) { this.email = email; }
 
   public UUID getId() { return id; }
   public void setId(UUID id) { this.id = id; }

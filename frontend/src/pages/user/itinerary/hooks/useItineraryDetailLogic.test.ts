@@ -7,6 +7,7 @@ import { apiError, serveTrip } from '@/test/apiMock'
 import { makeMembers, makeTrip } from '@/test/fixtures'
 import type { SuggestionResponse } from '@/types/suggestionTypes'
 import { itWithJava, javaDto } from '@/test/javaContract'
+import { CurrentUserContext } from '@/contexts/CurrentUserContext'
 import { useItineraryDetailLogic } from './useItineraryDetailLogic'
 
 const navigate = vi.hoisted(() => vi.fn())
@@ -381,16 +382,35 @@ describe('members', () => {
   it('invites, removes, changes roles and transfers, then reloads the list', async () => {
     const hook = await load()
     mock.get.mockClear()
-    await act(() => hook.current.handleInvite('new-user', 'EDITOR'))
+    await act(() => hook.current.handleInvite('new@example.com', 'EDITOR'))
     await act(() => hook.current.handleRemoveMember('editor-1'))
     await act(() => hook.current.handleUpdateMemberRole('editor-1', 'VIEWER'))
     await act(() => hook.current.handleTransferOwnership('editor-1'))
 
-    expect(mock.post).toHaveBeenCalledWith('/itineraries/trip-1/invitations', { inviteeUserId: 'new-user', role: 'EDITOR' })
+    expect(mock.post).toHaveBeenCalledWith('/itineraries/trip-1/invitations', { inviteeEmail: 'new@example.com', role: 'EDITOR' })
     expect(mock.delete).toHaveBeenCalledWith('/itineraries/trip-1/members/editor-1')
     expect(mock.put).toHaveBeenCalledWith('/itineraries/trip-1/members/editor-1/role', { role: 'VIEWER' })
     expect(mock.put).toHaveBeenCalledWith('/itineraries/trip-1/members/editor-1/transfer-ownership')
     expect(mock.get).toHaveBeenCalledTimes(4)
+  })
+
+  it('leaves the trip for the list instead of reloading a page the person can no longer open', async () => {
+    const asEditor = ({ children }: { children: ReactNode }) =>
+      createElement(
+        CurrentUserContext.Provider,
+        { value: { profile: { id: 'editor-1', displayName: 'Alex', email: 'alex@example.com' } } },
+        createElement(MemoryRouter, null, children),
+      )
+    const view = renderHook(() => useItineraryDetailLogic('trip-1'), { wrapper: asEditor })
+    await waitFor(() => expect(view.result.current.isLoading).toBe(false))
+    mock.get.mockClear()
+
+    expect(view.result.current.currentUserId).toBe('editor-1')
+    await act(() => view.result.current.handleRemoveMember('editor-1'))
+
+    expect(mock.delete).toHaveBeenCalledWith('/itineraries/trip-1/members/editor-1')
+    expect(navigate).toHaveBeenCalledWith('/trips')
+    expect(mock.get).not.toHaveBeenCalled()
   })
 
   it('shows the server message when a member action fails', async () => {

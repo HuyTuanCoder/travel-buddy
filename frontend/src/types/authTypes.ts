@@ -26,3 +26,7 @@ export type LoginResponse = {
   tokenType?: string
 }
 
+export type ChangePasswordRequest = {
+  currentPassword: string
+  newPassword: string
+}

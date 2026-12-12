@@ -3,6 +3,7 @@ package com.travelbuddy.itineraryservice.model;
 import jakarta.persistence.*;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.UUID;
 
 @Entity
@@ -25,6 +26,20 @@ public class Itinerary {
 
   @Column(nullable = false)
   private String timezone;
+
+  // Where the trip goes and when. All four are null for a trip without dates.
+  // The dates are calendar dates read in this trip's own timezone, never instants.
+  @Column(name = "destination_name")
+  private String destinationName;
+
+  @Column(name = "destination_place_id")
+  private String destinationPlaceId;
+
+  @Column(name = "start_date")
+  private LocalDate startDate;
+
+  @Column(name = "end_date")
+  private LocalDate endDate;
 
   // columnDefinition gives rows that already exist the OPEN default when the column is added
   @Enumerated(EnumType.STRING)
@@ -89,6 +104,18 @@ public class Itinerary {
   public void setTimezone(String timezone) {
     this.timezone = timezone;
   }
+
+  public String getDestinationName() { return destinationName; }
+  public void setDestinationName(String destinationName) { this.destinationName = destinationName; }
+
+  public String getDestinationPlaceId() { return destinationPlaceId; }
+  public void setDestinationPlaceId(String destinationPlaceId) { this.destinationPlaceId = destinationPlaceId; }
+
+  public LocalDate getStartDate() { return startDate; }
+  public void setStartDate(LocalDate startDate) { this.startDate = startDate; }
+
+  public LocalDate getEndDate() { return endDate; }
+  public void setEndDate(LocalDate endDate) { this.endDate = endDate; }
 
   public CollaborationMode getCollaborationMode() {
     return collaborationMode;

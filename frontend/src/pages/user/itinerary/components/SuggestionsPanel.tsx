@@ -45,7 +45,7 @@ function HistoryRow({ suggestion, days }: { suggestion: SuggestionResponse; days
   return (
     <div className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5">
       <p className="truncate text-[11px] font-semibold text-slate-700">
-        {suggestion.mine ? 'You' : suggestion.authorId} · {state}
+        {suggestion.mine ? 'You' : (suggestion.authorName ?? suggestion.authorId)} · {state}
         {suggestion.resolvedBy ? ` · by ${suggestion.resolvedBy}` : ''}
       </p>
       <p className="mt-0.5 text-[11px] text-slate-500">{describeChanges(suggestion, days).join(' · ')}</p>

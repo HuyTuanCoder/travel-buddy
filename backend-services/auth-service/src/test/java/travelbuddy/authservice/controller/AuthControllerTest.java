@@ -12,14 +12,20 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import travelbuddy.authservice.config.SecurityConfig;
 import travelbuddy.authservice.dto.AuthResponse;
+import travelbuddy.authservice.dto.ChangePasswordRequest;
 import travelbuddy.authservice.exception.EmailAlreadyExistsException;
+import travelbuddy.authservice.exception.WrongPasswordException;
 import travelbuddy.authservice.repository.CredentialRepository;
 import travelbuddy.authservice.service.AuthService;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -118,5 +124,52 @@ class AuthControllerTest {
             .content("{\"email\":\"alice@example.com\",\"password\":\"wrongPass123\"}"))
         .andExpect(status().isUnauthorized())
         .andExpect(jsonPath("$.error").value("Unauthorized"));
+  }
+
+  private static final String USER = "6f1c1d1e-0b5a-4a43-9a52-3d6d0f6a1b11";
+
+  @Test
+  void changePassword_answers204AndNamesTheUserFromTheGatewayHeader() throws Exception {
+    mockMvc.perform(put("/auth/password")
+            .header("X-User-Id", USER)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"currentPassword\":\"old-password\",\"newPassword\":\"brand-new-pass\"}"))
+        .andExpect(status().isNoContent());
+
+    verify(authService).changePassword(eq(java.util.UUID.fromString(USER)), any(ChangePasswordRequest.class));
+  }
+
+  @ParameterizedTest
+  @CsvSource({"'', 'brand-new-pass'", "'old-password', ''", "'old-password', 'short'"})
+  void changePassword_rejectsBlankOrTooShortPasswords(String current, String next) throws Exception {
+    mockMvc.perform(put("/auth/password")
+            .header("X-User-Id", USER)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(String.format("{\"currentPassword\":\"%s\",\"newPassword\":\"%s\"}", current, next)))
+        .andExpect(status().isBadRequest());
+
+    verifyNoInteractions(authService);
+  }
+
+  @Test
+  void changePassword_answers400NotAnExpiredSessionForAWrongCurrentPassword() throws Exception {
+    doThrow(new WrongPasswordException()).when(authService).changePassword(any(), any());
+
+    mockMvc.perform(put("/auth/password")
+            .header("X-User-Id", USER)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"currentPassword\":\"guess-guess\",\"newPassword\":\"brand-new-pass\"}"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.message").value("Current password is incorrect."));
+  }
+
+  @Test
+  void changePassword_needsTheGatewayHeader() throws Exception {
+    mockMvc.perform(put("/auth/password")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"currentPassword\":\"old-password\",\"newPassword\":\"brand-new-pass\"}"))
+        .andExpect(status().isBadRequest());
+
+    verifyNoInteractions(authService);
   }
 }

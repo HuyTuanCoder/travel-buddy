@@ -5,6 +5,7 @@ import com.travelbuddy.itineraryservice.model.ItineraryStatus;
 import com.travelbuddy.itineraryservice.model.MemberRole;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.UUID;
 
 /**
@@ -17,6 +18,10 @@ public class ItinerarySummaryResponse {
   private String title;
   private ItineraryStatus status;
   private String timezone;
+  private String destinationName;
+  private String destinationPlaceId;
+  private LocalDate startDate;
+  private LocalDate endDate;
   private CollaborationMode collaborationMode;
   private MemberRole role;
   private Instant createdAt;
@@ -34,6 +39,14 @@ public class ItinerarySummaryResponse {
 
   public CollaborationMode getCollaborationMode() { return collaborationMode; }
   public void setCollaborationMode(CollaborationMode collaborationMode) { this.collaborationMode = collaborationMode; }
+  public String getDestinationName() { return destinationName; }
+  public void setDestinationName(String destinationName) { this.destinationName = destinationName; }
+  public String getDestinationPlaceId() { return destinationPlaceId; }
+  public void setDestinationPlaceId(String destinationPlaceId) { this.destinationPlaceId = destinationPlaceId; }
+  public LocalDate getStartDate() { return startDate; }
+  public void setStartDate(LocalDate startDate) { this.startDate = startDate; }
+  public LocalDate getEndDate() { return endDate; }
+  public void setEndDate(LocalDate endDate) { this.endDate = endDate; }
   public String getTimezone() { return timezone; }
   public void setTimezone(String timezone) { this.timezone = timezone; }
 

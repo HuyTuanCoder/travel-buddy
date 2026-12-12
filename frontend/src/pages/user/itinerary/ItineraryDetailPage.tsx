@@ -24,7 +24,9 @@ import EditModeSwitch from './components/EditModeSwitch'
 import SuggestionsPanel from './components/SuggestionsPanel'
 import ChangeBar from './components/ChangeBar'
 import { SuggestionRow, type ReviewContext } from './components/SuggestionTray'
+import EditTripDatesDialog from './components/EditTripDatesDialog'
 import { getPermissions } from './utils/permissions'
+import { formatRange } from './utils/tripDates'
 import { indexWaiting } from './utils/suggestionSummary'
 import { useAIChat } from './hooks/useAIChat'
 // ==================== Status badge styles (same as TripCard) ====================
@@ -70,6 +72,7 @@ export default function ItineraryDetailPage() {
     isLoading,
     error,
     handleUpdateItinerary,
+    handleUpdateDates,
     handleDeleteItinerary,
     handleAddDay,
     handleRemoveDay,
@@ -83,6 +86,7 @@ export default function ItineraryDetailPage() {
     dispatchDraftActions,
     handleDraftDiscard,
     handleDraftSave,
+    currentUserId,
     handleInvite,
     handleRemoveMember,
     handleUpdateMemberRole,
@@ -96,6 +100,7 @@ export default function ItineraryDetailPage() {
   const [openTray, setOpenTray] = useState<string | null>(null)
   
   const [isMembersOpen, setIsMembersOpen] = useState(false)
+  const [isDatesOpen, setIsDatesOpen] = useState(false)
   const [isSuggestionsOpen, setIsSuggestionsOpen] = useState(false)
   const [isTimelineOpen, setIsTimelineOpen] = useState(true)
   const [isMapOpen, setIsMapOpen] = useState(true)
@@ -189,6 +194,10 @@ export default function ItineraryDetailPage() {
 
   // What this person may do; the server enforces it, the page only greys controls out and says why
   const perms = getPermissions(displayItinerary.role, displayItinerary.collaborationMode, displayItinerary.status)
+  // Re-dating reloads the days, so it waits until nothing on screen is unsaved
+  const datesReason =
+    perms.ownerReason ??
+    ((isDraftMode && hasUnsavedChanges) || isSuggesting ? 'Apply or discard your changes first' : null)
   const draftModeReason = perms.editReason
     ?? (isSuggesting ? 'Draft Mode works while Editing' : null)
     ?? (isDraftMode && hasUnsavedChanges ? 'Apply or discard your changes to leave Draft Mode' : null)
@@ -237,9 +246,29 @@ export default function ItineraryDetailPage() {
                 {displayItinerary.status.toLowerCase()}
               </Badge>
             </div>
-            <p className="text-sm text-slate-500">
-              {displayItinerary.timezone} · {displayItinerary.days.length} day
-              {displayItinerary.days.length !== 1 ? 's' : ''}
+            <p className="flex flex-wrap items-center gap-x-1.5 text-sm text-slate-500">
+              {displayItinerary.destinationName && (
+                <span className="font-medium text-slate-700">{displayItinerary.destinationName} ·</span>
+              )}
+              {displayItinerary.startDate && displayItinerary.endDate && (
+                <span>{formatRange(displayItinerary.startDate, displayItinerary.endDate)} ·</span>
+              )}
+              <span>
+                {displayItinerary.timezone} · {displayItinerary.days.length} day
+                {displayItinerary.days.length !== 1 ? 's' : ''}
+              </span>
+              <Gated reason={datesReason}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-6 px-2 text-xs text-slate-500"
+                  disabled={!!datesReason}
+                  onClick={() => setIsDatesOpen(true)}
+                >
+                  <Calendar className="mr-1 size-3" aria-hidden="true" />
+                  {displayItinerary.startDate ? 'Edit dates' : 'Add dates'}
+                </Button>
+              </Gated>
             </p>
           </div>
 
@@ -289,6 +318,19 @@ export default function ItineraryDetailPage() {
             </Gated>
           </div>
         </div>
+
+        {/* --- Where and when (owner) --- */}
+        <EditTripDatesDialog
+          open={isDatesOpen}
+          onOpenChange={setIsDatesOpen}
+          current={{
+            destinationName: displayItinerary.destinationName ?? '',
+            destinationPlaceId: displayItinerary.destinationPlaceId ?? '',
+            startDate: displayItinerary.startDate ?? '',
+            endDate: displayItinerary.endDate ?? '',
+          }}
+          onSave={handleUpdateDates}
+        />
 
         {/* --- Error banner --- */}
         {error && (
@@ -369,6 +411,7 @@ export default function ItineraryDetailPage() {
                     {members && (
                       <MemberPanel
                         members={members}
+                        currentUserId={currentUserId}
                         onInvite={handleInvite}
                         onRemoveMember={handleRemoveMember}
                         onUpdateRole={handleUpdateMemberRole}

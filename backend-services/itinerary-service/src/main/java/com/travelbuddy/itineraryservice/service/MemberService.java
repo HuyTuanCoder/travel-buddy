@@ -1,10 +1,13 @@
 package com.travelbuddy.itineraryservice.service;
 
+import com.travelbuddy.itineraryservice.directory.UserDirectory;
+import com.travelbuddy.itineraryservice.directory.UserDirectoryUnavailableException;
 import com.travelbuddy.itineraryservice.dto.*;
 import com.travelbuddy.itineraryservice.exception.AccessDeniedException;
 import com.travelbuddy.itineraryservice.exception.ConflictException;
 import com.travelbuddy.itineraryservice.exception.InvalidRequestException;
 import com.travelbuddy.itineraryservice.exception.ItineraryNotFoundException;
+import com.travelbuddy.itineraryservice.exception.ServiceUnavailableException;
 import com.travelbuddy.itineraryservice.mapper.ItineraryMapper;
 import com.travelbuddy.itineraryservice.model.*;
 import com.travelbuddy.itineraryservice.repository.ItineraryInvitationRepository;
@@ -15,7 +18,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -30,17 +35,20 @@ public class MemberService {
   private final ItineraryInvitationRepository invitationRepository;
   private final ItineraryMapper mapper;
   private final AccessGuard accessGuard;
+  private final UserDirectory userDirectory;
 
   public MemberService(ItineraryRepository itineraryRepository,
                        ItineraryMemberRepository memberRepository,
                        ItineraryInvitationRepository invitationRepository,
                        ItineraryMapper mapper,
-                       AccessGuard accessGuard) {
+                       AccessGuard accessGuard,
+                       UserDirectory userDirectory) {
     this.itineraryRepository = itineraryRepository;
     this.memberRepository = memberRepository;
     this.invitationRepository = invitationRepository;
     this.mapper = mapper;
     this.accessGuard = accessGuard;
+    this.userDirectory = userDirectory;
   }
 
   // ==================== GET /itineraries/{id}/members ====================
@@ -62,6 +70,20 @@ public class MemberService {
         .map(mapper::toInvitationResponse)
         .collect(Collectors.toList());
 
+    // One batch call names everyone on the page; a failed lookup just leaves the names empty
+    List<String> ids = new ArrayList<>();
+    memberResponses.forEach(m -> ids.add(m.getUserId()));
+    inviteResponses.forEach(i -> ids.add(i.getUserId()));
+    Map<String, UserDirectory.Person> people = userDirectory.peopleById(ids);
+    memberResponses.forEach(m -> nameMember(m, people.get(m.getUserId())));
+    inviteResponses.forEach(i -> {
+      UserDirectory.Person person = people.get(i.getUserId());
+      if (person != null) {
+        i.setDisplayName(person.displayName());
+        i.setEmail(person.email());
+      }
+    });
+
     MemberListResponse response = new MemberListResponse(memberResponses, inviteResponses);
     log.info("[getMembers] <<< Output: {} members, {} invites", memberResponses.size(), inviteResponses.size());
     return response;
@@ -76,7 +98,8 @@ public class MemberService {
     accessGuard.verifyItineraryExists(itineraryId);
     accessGuard.verifyOwnership(itineraryId, userId); // Only OWNER can invite
 
-    if (request.getInviteeUserId().equals(userId)) {
+    String inviteeUserId = resolveInvitee(request);
+    if (inviteeUserId.equals(userId)) {
       throw new InvalidRequestException("You cannot invite yourself");
     }
     if (request.getRole() == MemberRole.OWNER) {
@@ -84,12 +107,12 @@ public class MemberService {
     }
 
     // Check if already a member
-    if (memberRepository.findByItineraryIdAndUserId(itineraryId, request.getInviteeUserId()).isPresent()) {
+    if (memberRepository.findByItineraryIdAndUserId(itineraryId, inviteeUserId).isPresent()) {
       throw new ConflictException("User is already a member of this itinerary");
     }
 
     // Check if already invited
-    if (invitationRepository.findByItineraryIdAndUserId(itineraryId, request.getInviteeUserId()).isPresent()) {
+    if (invitationRepository.findByItineraryIdAndUserId(itineraryId, inviteeUserId).isPresent()) {
       throw new ConflictException("User is already invited to this itinerary");
     }
 
@@ -97,7 +120,7 @@ public class MemberService {
 
     ItineraryInvitation invitation = new ItineraryInvitation();
     invitation.setItinerary(itinerary);
-    invitation.setUserId(request.getInviteeUserId());
+    invitation.setUserId(inviteeUserId);
     invitation.setRole(request.getRole());
 
     ItineraryInvitation savedInvitation = invitationRepository.save(invitation);
@@ -253,4 +276,61 @@ public class MemberService {
     return response;
   }
 
+
+  // ==================== GET /itineraries/invitations/pending ====================
+
+  /** The caller's invitation inbox, newest first, with the trip title and who invited them. */
+  @Transactional
+  public List<PendingInvitationResponse> listPendingInvitations(String userId) {
+    List<ItineraryInvitation> invitations = invitationRepository.findByUserId(userId);
+    // The trip's owner is the only person who can invite, so the owner is the inviter
+    Map<String, UserDirectory.Person> people = userDirectory.peopleById(
+        invitations.stream().map(inv -> inv.getItinerary().getOwnerId()).distinct().toList());
+
+    return invitations.stream()
+        .sorted((a, b) -> b.getInvitedAt().compareTo(a.getInvitedAt()))
+        .map(inv -> {
+          PendingInvitationResponse response = new PendingInvitationResponse();
+          response.setId(inv.getId());
+          response.setItineraryId(inv.getItinerary().getId());
+          response.setItineraryTitle(inv.getItinerary().getTitle());
+          response.setRole(inv.getRole());
+          response.setInvitedAt(inv.getInvitedAt());
+          response.setInviterId(inv.getItinerary().getOwnerId());
+          UserDirectory.Person inviter = people.get(inv.getItinerary().getOwnerId());
+          if (inviter != null) {
+            response.setInviterName(inviter.displayName());
+          }
+          return response;
+        })
+        .toList();
+  }
+
+  // ==================== helpers ====================
+
+  /** Exactly one of user id and email names the invitee; an email is turned into the account's user id. */
+  private String resolveInvitee(InviteRequest request) {
+    boolean hasId = request.getInviteeUserId() != null && !request.getInviteeUserId().isBlank();
+    boolean hasEmail = request.getInviteeEmail() != null && !request.getInviteeEmail().isBlank();
+    if (hasId == hasEmail) {
+      throw new InvalidRequestException("Give either the invitee's email or their user ID");
+    }
+    if (hasId) {
+      return request.getInviteeUserId();
+    }
+    try {
+      return userDirectory.findByEmail(request.getInviteeEmail().trim())
+          .map(UserDirectory.Person::id)
+          .orElseThrow(() -> new ItineraryNotFoundException("No Travel Buddy account uses that email"));
+    } catch (UserDirectoryUnavailableException e) {
+      throw new ServiceUnavailableException("Could not look up that email right now. Try again in a moment.");
+    }
+  }
+
+  static void nameMember(ItineraryMemberResponse member, UserDirectory.Person person) {
+    if (person != null) {
+      member.setDisplayName(person.displayName());
+      member.setEmail(person.email());
+    }
+  }
 }

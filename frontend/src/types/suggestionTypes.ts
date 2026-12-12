@@ -74,6 +74,8 @@ export interface SuggestionResponse {
   id: string
   itineraryId: string
   authorId: string
+  /** From user-service; null when it could not be reached */
+  authorName?: string | null
   /** True when the signed-in user wrote it */
   mine: boolean
   kind: SuggestionKind

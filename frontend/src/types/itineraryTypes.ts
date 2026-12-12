@@ -8,20 +8,30 @@ export type CollaborationMode = 'OPEN' | 'REVIEW'
 
 // ==================== Itinerary CRUD ====================
 
-export interface CreateItineraryRequest {
+/** Where and when. Dates are calendar days (yyyy-mm-dd) in the trip's timezone, both given or neither. */
+export interface TripDestinationAndDates {
+  destinationName?: string | null
+  destinationPlaceId?: string | null
+  startDate?: string | null
+  endDate?: string | null
+}
+
+export interface CreateItineraryRequest extends TripDestinationAndDates {
   title: string
   timezone: string
 }
 
-export interface UpdateItineraryRequest {
+export interface UpdateItineraryRequest extends TripDestinationAndDates {
   title?: string
   timezone?: string
   status?: ItineraryStatus
+  /** Needed when shortening the trip removes days that still have stops (the server answers 409 otherwise) */
+  confirmRemoveDays?: boolean
   /** Owner only */
   collaborationMode?: CollaborationMode
 }
 
-export interface ItineraryResponse {
+export interface ItineraryResponse extends TripDestinationAndDates {
   id: string
   ownerId: string
   title: string
@@ -32,7 +42,7 @@ export interface ItineraryResponse {
   updatedAt: string
 }
 
-export interface ItinerarySummaryResponse {
+export interface ItinerarySummaryResponse extends TripDestinationAndDates {
   id: string
   title: string
   status: ItineraryStatus
@@ -74,9 +84,12 @@ export interface ItineraryMemberResponse {
   userId: string
   role: MemberRole
   joinedAt: string
+  /** From user-service; null when it could not be reached or the person has no profile yet */
+  displayName?: string | null
+  email?: string | null
 }
 
-export interface ItineraryDetailResponse {
+export interface ItineraryDetailResponse extends TripDestinationAndDates {
   id: string
   ownerId: string
   title: string
@@ -93,8 +106,10 @@ export interface ItineraryDetailResponse {
 
 // ==================== Group & Invitations ====================
 
+/** Exactly one of inviteeEmail and inviteeUserId is sent */
 export interface InviteRequest {
-  inviteeUserId: string
+  inviteeEmail?: string
+  inviteeUserId?: string
   role: MemberRole
 }
 
@@ -108,6 +123,19 @@ export interface InvitationResponse {
   userId: string
   role: MemberRole
   invitedAt: string
+  displayName?: string | null
+  email?: string | null
+}
+
+/** One row of the signed-in person's invitation inbox */
+export interface PendingInvitationResponse {
+  id: string
+  itineraryId: string
+  itineraryTitle: string
+  role: MemberRole
+  invitedAt: string
+  inviterId: string
+  inviterName?: string | null
 }
 
 export interface MemberListResponse {

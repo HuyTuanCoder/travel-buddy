@@ -5,6 +5,7 @@ import type {
   InvitationResponse,
   MemberListResponse,
   ItineraryMemberResponse,
+  PendingInvitationResponse,
 } from '@/types/itineraryTypes'
 
 // ==================== GET /itineraries/{id}/members ====================
@@ -15,6 +16,18 @@ export const getMembers = async (
   try {
     const response = await api.get(`/itineraries/${itineraryId}/members`)
     return response.data as MemberListResponse
+  } catch (error: any) {
+    throw error.response?.data ?? error
+  }
+}
+
+// ==================== GET /itineraries/invitations/pending ====================
+
+/** The signed-in person's invitation inbox, newest first. */
+export const listPendingInvitations = async (): Promise<PendingInvitationResponse[]> => {
+  try {
+    const response = await api.get('/itineraries/invitations/pending')
+    return response.data as PendingInvitationResponse[]
   } catch (error: any) {
     throw error.response?.data ?? error
   }

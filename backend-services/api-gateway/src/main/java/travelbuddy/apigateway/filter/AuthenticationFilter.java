@@ -16,11 +16,15 @@ import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import jakarta.servlet.http.HttpServletRequestWrapper;
 
 @Component
 public class AuthenticationFilter extends OncePerRequestFilter {
+
+  // The only requests that may arrive without a token: signing in and signing up
+  private static final Set<String> OPEN_DOORS = Set.of("/auth/login", "/auth/register");
 
   // The SSE stream the browser opens for the AI chat of one trip
   private static final String STREAM_PATH = "^/api/v1/ai-stream/chat/[^/]+/stream$";
@@ -37,8 +41,8 @@ public class AuthenticationFilter extends OncePerRequestFilter {
 
     String path = request.getRequestURI();
 
-    // 1. OPEN DOORS: Only Auth traffic goes through without a token
-    if (path.startsWith("/auth")) {
+    // 1. OPEN DOORS: only the exact paths above; any other /auth path needs a token like the rest
+    if (OPEN_DOORS.contains(path)) {
       filterChain.doFilter(request, response);
       return;
     }
@@ -56,18 +60,22 @@ public class AuthenticationFilter extends OncePerRequestFilter {
 
     // 3. VALIDATE: check the signature and expiry
     String userId = null;
+    String email = null;
     try {
       jwtUtil.validateToken(token);
       userId = jwtUtil.extractUserId(token);
+      email = jwtUtil.extractEmail(token);
     } catch (Exception e) {
       // If expired or tampered with, kill the request right here
       response.sendError(HttpStatus.UNAUTHORIZED.value(), "Token is invalid or expired");
       return;
     }
 
-    // 4. PASSED: Forward the request to the downstream microservice with X-User-Id
+    // 4. PASSED: Forward the request to the downstream microservice with X-User-Id and X-User-Email.
+    // The email header is always set (empty when the token has none) so a client-sent copy never gets through.
     MutableHttpServletRequest mutableRequest = new MutableHttpServletRequest(request);
     mutableRequest.putHeader("X-User-Id", userId);
+    mutableRequest.putHeader("X-User-Email", email == null ? "" : email);
     
     filterChain.doFilter(mutableRequest, response);
   }

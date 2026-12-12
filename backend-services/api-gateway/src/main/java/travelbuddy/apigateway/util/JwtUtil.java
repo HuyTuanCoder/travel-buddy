@@ -32,6 +32,16 @@ public class JwtUtil {
         .getSubject();
   }
 
+  /** The "email" claim auth-service puts in every token, or null when a token has none. */
+  public String extractEmail(String token) {
+    return Jwts.parserBuilder()
+        .setSigningKey(getSigningKey())
+        .build()
+        .parseClaimsJws(token)
+        .getBody()
+        .get("email", String.class);
+  }
+
   private Key getSigningKey() {
     byte[] keyBytes = Decoders.BASE64.decode(secretKey);
     return Keys.hmacShaKeyFor(keyBytes);

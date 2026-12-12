@@ -12,9 +12,11 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import travelbuddy.authservice.dto.AuthResponse;
+import travelbuddy.authservice.dto.ChangePasswordRequest;
 import travelbuddy.authservice.dto.LoginRequest;
 import travelbuddy.authservice.dto.RegisterRequest;
 import travelbuddy.authservice.exception.EmailAlreadyExistsException;
+import travelbuddy.authservice.exception.WrongPasswordException;
 import travelbuddy.authservice.mapper.CredentialMapper;
 import travelbuddy.authservice.model.Credential;
 import travelbuddy.authservice.repository.CredentialRepository;
@@ -135,5 +137,48 @@ class AuthServiceTest {
 
     verify(authenticationManager).authenticate(any(UsernamePasswordAuthenticationToken.class));
     verifyNoInteractions(jwtService);
+  }
+
+  @Test
+  void changePassword_savesAHashOfTheNewPasswordWhenTheCurrentOneMatches() {
+    UUID id = UUID.randomUUID();
+    Credential stored = new Credential();
+    stored.setId(id);
+    stored.setPasswordHash(passwordEncoder.encode("old-password"));
+    when(repository.findById(id)).thenReturn(Optional.of(stored));
+
+    authService.changePassword(id, new ChangePasswordRequest("old-password", "brand-new-pass"));
+
+    ArgumentCaptor<Credential> saved = ArgumentCaptor.forClass(Credential.class);
+    verify(repository).save(saved.capture());
+    assertTrue(passwordEncoder.matches("brand-new-pass", saved.getValue().getPasswordHash()));
+    assertNotEquals("brand-new-pass", saved.getValue().getPasswordHash());
+  }
+
+  @Test
+  void changePassword_refusesAWrongCurrentPasswordAndChangesNothing() {
+    UUID id = UUID.randomUUID();
+    Credential stored = new Credential();
+    stored.setId(id);
+    String hash = passwordEncoder.encode("old-password");
+    stored.setPasswordHash(hash);
+    when(repository.findById(id)).thenReturn(Optional.of(stored));
+
+    assertThrows(WrongPasswordException.class,
+        () -> authService.changePassword(id, new ChangePasswordRequest("guess", "brand-new-pass")));
+
+    verify(repository, never()).save(any());
+    assertEquals(hash, stored.getPasswordHash());
+  }
+
+  @Test
+  void changePassword_refusesAnAccountThatNoLongerExists() {
+    UUID id = UUID.randomUUID();
+    when(repository.findById(id)).thenReturn(Optional.empty());
+
+    assertThrows(BadCredentialsException.class,
+        () -> authService.changePassword(id, new ChangePasswordRequest("old-password", "brand-new-pass")));
+
+    verify(repository, never()).save(any());
   }
 }
