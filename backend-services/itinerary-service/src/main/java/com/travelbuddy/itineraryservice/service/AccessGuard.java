@@ -1,10 +1,12 @@
 package com.travelbuddy.itineraryservice.service;
 
 import com.travelbuddy.itineraryservice.exception.AccessDeniedException;
+import com.travelbuddy.itineraryservice.exception.ConflictException;
 import com.travelbuddy.itineraryservice.exception.ItineraryNotFoundException;
 import com.travelbuddy.itineraryservice.model.CollaborationMode;
 import com.travelbuddy.itineraryservice.model.Itinerary;
 import com.travelbuddy.itineraryservice.model.ItineraryMember;
+import com.travelbuddy.itineraryservice.model.ItineraryStatus;
 import com.travelbuddy.itineraryservice.model.MemberRole;
 import com.travelbuddy.itineraryservice.repository.ItineraryMemberRepository;
 import com.travelbuddy.itineraryservice.repository.ItineraryRepository;
@@ -70,6 +72,22 @@ public class AccessGuard {
     }
     throw new AccessDeniedException(
         "User " + userId + " does not have edit permission on itinerary " + itineraryId);
+  }
+
+  /**
+   * Can this user make or send suggestions? OWNER and EDITOR can in either collaboration mode; a VIEWER cannot.
+   * A completed or cancelled trip takes no new suggestions.
+   */
+  public void verifySuggestPermission(UUID itineraryId, String userId) {
+    ItineraryMember member = verifyMembership(itineraryId, userId);
+    if (member.getRole() != MemberRole.OWNER && member.getRole() != MemberRole.EDITOR) {
+      throw new AccessDeniedException(
+          "User " + userId + " cannot make suggestions on itinerary " + itineraryId);
+    }
+    ItineraryStatus status = findItinerary(itineraryId).getStatus();
+    if (status == ItineraryStatus.COMPLETED || status == ItineraryStatus.CANCELLED) {
+      throw new ConflictException("A " + status.name().toLowerCase() + " trip takes no new suggestions");
+    }
   }
 
   // OWNER only — for deleting trips, inviting members, kicking members
