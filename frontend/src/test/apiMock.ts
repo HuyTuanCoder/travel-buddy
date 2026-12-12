@@ -1,13 +1,20 @@
 import type { Mock } from 'vitest'
 import { makeMembers, makeTrip } from './fixtures'
+import type { SuggestionResponse } from '@/types/suggestionTypes'
 
 type MockedApi = { get: Mock; post: Mock; put: Mock; delete: Mock }
 
 /** Makes the mocked axios instance answer the two reads the trip page does on load. */
-export function serveTrip(api: unknown, trip = makeTrip(), members = makeMembers()) {
+export function serveTrip(
+  api: unknown,
+  trip = makeTrip(),
+  members = makeMembers(),
+  suggestions: SuggestionResponse[] = [],
+) {
   const mock = api as MockedApi
   mock.get.mockImplementation((url: string) => {
     if (url.endsWith('/members')) return Promise.resolve({ data: members })
+    if (url.endsWith('/suggestions')) return Promise.resolve({ data: suggestions })
     if (url.endsWith('/history')) return Promise.resolve({ data: { messages: [] } })
     return Promise.resolve({ data: trip })
   })

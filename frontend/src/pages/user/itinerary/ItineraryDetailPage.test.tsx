@@ -279,6 +279,85 @@ describe('trip page', () => {
     expect(screen.queryByText('Add a stop')).toBeNull()
   })
 
+  describe('editing and suggesting', () => {
+    /** The server saves each suggestion as sent and gives it an id. */
+    const acceptSuggestions = () =>
+      mock.post.mockImplementation((url: string, body?: any) =>
+        Promise.resolve({
+          data: url.endsWith('/suggestions') && body?.kind
+            ? { id: 'sg-1', mine: true, status: 'UNSENT', hasUnsentChanges: false, sentContent: null, ...body }
+            : makeTrip(),
+        }))
+    const segment = (name: RegExp) => screen.getByRole('button', { name }) as HTMLButtonElement
+
+    it('offers the owner both, starting on Editing with no bar', async () => {
+      await open()
+      expect(segment(/^Editing/).disabled).toBe(false)
+      expect(segment(/^Suggesting/).disabled).toBe(false)
+      expect(segment(/^Editing/).getAttribute('aria-pressed')).toBe('true')
+      expect(screen.queryByText(/unsent suggestion/)).toBeNull()
+    })
+
+    it('locks an editor on Suggesting while the owner reviews changes, and says why', async () => {
+      await open(makeTrip({ role: 'EDITOR', collaborationMode: 'REVIEW' }))
+      expect(segment(/^Editing/).disabled).toBe(true)
+      expect(segment(/^Suggesting/).getAttribute('aria-pressed')).toBe('true')
+      expect(screen.getAllByTitle('The owner reviews changes').length).toBeGreaterThan(0)
+      expect(screen.getByText(/0 unsent suggestions · saved/)).toBeTruthy()
+      expect(segment(/Draft Mode/).disabled).toBe(true)
+    })
+
+    it('greys out the whole switch for a viewer', async () => {
+      await open(makeTrip({ role: 'VIEWER' }))
+      expect(segment(/^Editing/).disabled).toBe(true)
+      expect(segment(/^Suggesting/).disabled).toBe(true)
+      expect(screen.queryByText(/unsent suggestion/)).toBeNull()
+    })
+
+    it('shows an AI change as an unsent suggestion with Send and Discard all, and saves it', async () => {
+      const user = await open(makeTrip({ role: 'EDITOR', collaborationMode: 'REVIEW' }))
+      acceptSuggestions()
+      aiSends(aiAdd)
+      expect(screen.getByText('AI Museum')).toBeTruthy()
+      expect(screen.getByText('Suggested stop')).toBeTruthy()
+      expect(screen.queryByRole('button', { name: 'Apply to trip' })).toBeNull()
+      expect((screen.getByRole('button', { name: 'Send 1' }) as HTMLButtonElement).disabled).toBe(false)
+      await waitFor(() =>
+        expect(mock.post).toHaveBeenCalledWith('/itineraries/trip-1/suggestions', expect.objectContaining({ kind: 'NEW_STOP', targetId: 'day-2' })))
+      await screen.findByText(/1 unsent suggestion · saved/)
+
+      await user.click(screen.getByRole('button', { name: 'Send 1' }))
+      expect(mock.post).toHaveBeenCalledWith('/itineraries/trip-1/suggestions/send')
+    })
+
+    it('lets the owner turn a Draft into suggestions with Suggest instead', async () => {
+      const user = await open()
+      acceptSuggestions()
+      await turnDraftModeOn(user)
+      aiSends(aiAdd)
+      expect(screen.getByText(/1 change only you can see/)).toBeTruthy()
+      expect(segment(/^Suggesting/).disabled).toBe(true) // not while the Draft has changes
+      expect(screen.getAllByTitle('Apply, discard or suggest your draft first').length).toBeGreaterThan(0)
+
+      await user.click(screen.getByRole('button', { name: 'Suggest instead' }))
+      await screen.findByText(/1 unsent suggestion/)
+      expect(saveButton()).toBeNull()
+      expect(screen.getByText('AI Museum')).toBeTruthy()
+      expect(mock.post.mock.calls.some(([url]) => url.endsWith('/batch-update'))).toBe(false)
+      expect(segment(/Draft Mode/).disabled).toBe(true)
+    })
+
+    it('keeps Apply to trip in the Draft bar, no longer in the tab row', async () => {
+      const user = await open()
+      await turnDraftModeOn(user)
+      aiSends(aiAdd)
+      expect(screen.getByText('Only you see these until you apply them or suggest them.')).toBeTruthy()
+      expect(saveButton()).toBeTruthy()
+      await user.click(screen.getByRole('button', { name: 'Discard' }))
+      expect(screen.queryByText(/only you can see/)).toBeNull()
+    })
+  })
+
   describe('what each role may do', () => {
     const disabled = (name: string | RegExp) => (screen.getByRole('button', { name }) as HTMLButtonElement).disabled
 

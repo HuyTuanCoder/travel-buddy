@@ -22,6 +22,8 @@ interface StopCardProps {
   isAiModified?: boolean
   /** Set when the person cannot change the trip: dragging and the buttons are off, with this as the hover reason */
   readOnlyReason?: string | null
+  /** My suggestion on this stop, shown in purple */
+  suggestionMark?: 'new' | 'changed' | 'removed'
 }
 
 // ==================== Stop type badge colors ====================
@@ -35,7 +37,7 @@ const stopTypeStyles: Record<string, string> = {
 
 // ==================== Component ====================
 
-export default function StopCard({ stop, index, onUpdate, onRemove, onRestore, onHardRemove, isDraft, isDraftMode, isAiModified, readOnlyReason }: StopCardProps) {
+export default function StopCard({ stop, index, onUpdate, onRemove, onRestore, onHardRemove, isDraft, isDraftMode, isAiModified, readOnlyReason, suggestionMark }: StopCardProps) {
   const [isEditOpen, setIsEditOpen] = useState(false)
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false)
   // Format time for display (HH:mm → "10:30 AM")
@@ -59,7 +61,9 @@ export default function StopCard({ stop, index, onUpdate, onRemove, onRestore, o
             {...provided.draggableProps}
             className={`group relative flex items-start gap-3 rounded-xl border p-3 transition-all ${
               stop.isDraftDeleted ? 'opacity-50 line-through bg-slate-50 border-slate-200 pointer-events-none' :
-              isDraft
+              suggestionMark
+                ? 'border-dashed border-violet-400 bg-violet-50/50 hover:bg-violet-50'
+              : isDraft
                 ? 'border-dashed border-blue-400 bg-blue-50/50 hover:bg-blue-50'
                 : 'border-slate-100 bg-white hover:border-slate-200 hover:shadow-sm'
             } ${provided.draggableProps.style?.isDragging ? 'bg-blue-100/80 shadow-md' : ''}`}
@@ -119,6 +123,11 @@ export default function StopCard({ stop, index, onUpdate, onRemove, onRestore, o
           >
             {stop.stopType.toLowerCase()}
           </Badge>
+          {suggestionMark && !stop.isDraftDeleted && (
+            <Badge variant="secondary" className="text-[9px] h-4 bg-violet-100 text-violet-700">
+              {suggestionMark === 'new' ? 'Suggested stop' : 'Suggestion'}
+            </Badge>
+          )}
           {isDraft && !isAiModified && (
             <Badge variant="secondary" className="text-[9px] h-4 bg-blue-100 text-blue-700">Draft</Badge>
           )}

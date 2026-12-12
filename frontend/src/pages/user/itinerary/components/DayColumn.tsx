@@ -8,6 +8,7 @@ import StopCard from './StopCard'
 import AddStopForm from './AddStopForm'
 import DestructiveConfirmModal from './DestructiveConfirmModal'
 import Gated from './Gated'
+import type { BoardMarks } from '../utils/suggestionBoard'
 import type {
   ItineraryDayResponse,
   AddStopRequest,
@@ -32,6 +33,8 @@ interface DayColumnProps {
   dragHandleProps?: any
   /** Set when the person cannot change the trip: the controls grey out and show this on hover */
   readOnlyReason?: string | null
+  /** What I am suggesting on this board, so the cards and the header can show it in purple */
+  marks?: BoardMarks
 }
 
 // ==================== Component ====================
@@ -51,6 +54,7 @@ export default function DayColumn({
   onHardRemoveStop,
   dragHandleProps,
   readOnlyReason,
+  marks,
 }: DayColumnProps) {
   const [isRemoveDayModalOpen, setIsRemoveDayModalOpen] = useState(false)
   // Format scheduled date if it exists
@@ -97,6 +101,11 @@ export default function DayColumn({
           </Badge>
           {formattedDate && (
             <span className="text-sm text-slate-500">{formattedDate}</span>
+          )}
+          {(marks?.newDays.has(day.id) || marks?.changedDays.has(day.id)) && !day.isDraftDeleted && (
+            <Badge variant="secondary" className="text-[9px] h-4 bg-violet-100 text-violet-700">
+              {marks.newDays.has(day.id) ? 'Suggested day' : 'Suggestion'}
+            </Badge>
           )}
         </div>
 
@@ -157,6 +166,12 @@ export default function DayColumn({
                   isDraftMode={isDraftMode}
                   isAiModified={modifiedStops[stop.id]?.isAiModified}
                   readOnlyReason={readOnlyReason}
+                  suggestionMark={
+                    marks?.newStops.has(stop.id) ? 'new'
+                      : marks?.removedStops.has(stop.id) ? 'removed'
+                      : marks?.changedStops.has(stop.id) ? 'changed'
+                      : undefined
+                  }
                 />
               ))}
               {provided.placeholder}

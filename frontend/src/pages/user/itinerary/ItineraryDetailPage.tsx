@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useParams, Link } from 'react-router-dom'
-import { Users, Map as MapIcon, ChevronLeft, ChevronRight, Calendar, MessageSquare, Save } from 'lucide-react'
+import { Users, Map as MapIcon, ChevronLeft, ChevronRight, Calendar, MessageSquare } from 'lucide-react'
 import { APIProvider } from '@vis.gl/react-google-maps'
 import { DragDropContext, Droppable, Draggable } from '@hello-pangea/dnd'
 import type { DropResult } from '@hello-pangea/dnd'
@@ -20,6 +20,8 @@ import TripMapVisualizer from './components/TripMapVisualizer'
 import VerticalSidebar from './components/VerticalSidebar'
 import AIChatPanel from './components/AIChatPanel'
 import Gated from './components/Gated'
+import EditModeSwitch from './components/EditModeSwitch'
+import ChangeBar from './components/ChangeBar'
 import { getPermissions } from './utils/permissions'
 import { useAIChat } from './hooks/useAIChat'
 // ==================== Status badge styles (same as TripCard) ====================
@@ -45,6 +47,18 @@ export default function ItineraryDetailPage() {
     toggleDraftMode,
     modifiedStops,
     hasUnsavedChanges,
+    isSuggesting,
+    isStaged,
+    editMode,
+    saveStatus,
+    unsentCount,
+    myOpenSuggestionCount,
+    marks,
+    plannedSuggestionCount,
+    handleSetEditMode,
+    handleSendSuggestions,
+    handleDiscardSuggestions,
+    handleSuggestInstead,
     members,
     isLoading,
     error,
@@ -106,7 +120,7 @@ export default function ItineraryDetailPage() {
       const sourceDay = displayItinerary?.days[source.index];
       const destDay = displayItinerary?.days[destination.index];
       if (sourceDay && destDay) {
-        if (isDraftMode) {
+        if (isStaged) {
           dispatchDraftActions([{ action: 'swap_days', day_a: sourceDay.dayNumber, day_b: destDay.dayNumber }]);
         } else {
           handleSwapDays(sourceDay.dayNumber, destDay.dayNumber);
@@ -166,11 +180,15 @@ export default function ItineraryDetailPage() {
   // What this person may do; the server enforces it, the page only greys controls out and says why
   const perms = getPermissions(displayItinerary.role, displayItinerary.collaborationMode, displayItinerary.status)
   const draftModeReason = perms.editReason
+    ?? (isSuggesting ? 'Draft Mode works while Editing' : null)
     ?? (isDraftMode && hasUnsavedChanges ? 'Apply or discard your changes to leave Draft Mode' : null)
 
   return (
     <APIProvider apiKey={import.meta.env.VITE_GOOGLE_MAPS_API_KEY || ''}>
-      <main className={`min-h-screen text-slate-900 transition-all duration-300 ${isDraftMode ? 'bg-blue-50/30 ring-2 ring-blue-500 shadow-[inset_0_0_20px_rgba(59,130,246,0.1)]' : 'bg-slate-50'}`}>
+      <main className={`min-h-screen text-slate-900 transition-all duration-300 ${
+        isSuggesting ? 'bg-violet-50/30 ring-2 ring-violet-500 shadow-[inset_0_0_20px_rgba(139,92,246,0.1)]'
+        : isDraftMode ? 'bg-blue-50/30 ring-2 ring-blue-500 shadow-[inset_0_0_20px_rgba(59,130,246,0.1)]'
+        : 'bg-slate-50'}`}>
         <div className="mx-auto max-w-[1400px] px-6 py-8">
         {/* --- Breadcrumb --- */}
         <Link
@@ -202,6 +220,13 @@ export default function ItineraryDetailPage() {
 
           {/* Trip actions */}
           <div className="flex items-center gap-2">
+            <EditModeSwitch
+              mode={editMode}
+              perms={perms}
+              draftHasChanges={isDraftMode && hasUnsavedChanges}
+              openCount={myOpenSuggestionCount}
+              onChange={handleSetEditMode}
+            />
             <Gated reason={draftModeReason}>
               <Button
                 variant={isDraftMode ? "default" : "outline"}
@@ -351,29 +376,8 @@ export default function ItineraryDetailPage() {
                       ))}
                     </div>
                     
-                    {/* Actions: Save, Add Day & Collapse */}
+                    {/* Actions: Add Day & Collapse */}
                     <div className="flex items-center gap-2 shrink-0">
-                      {hasUnsavedChanges && (
-                        <div className="flex items-center gap-1 mr-2 border-r border-slate-200 pr-3 animate-in fade-in">
-                          <button
-                            onClick={handleDraftDiscard}
-                            className="text-xs font-semibold text-slate-500 hover:text-slate-700 bg-slate-100 hover:bg-slate-200 px-3 py-1.5 rounded-full transition-colors whitespace-nowrap"
-                          >
-                            Discard
-                          </button>
-                          <Gated reason={perms.editReason}>
-                            <button
-                              onClick={handleDraftSave}
-                              disabled={isLoading || !perms.canEdit}
-                              className="flex items-center text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 px-3 py-1.5 rounded-full transition-colors whitespace-nowrap shadow-sm disabled:opacity-50"
-                            >
-                              <Save size={12} className="mr-1.5" />
-                              {isLoading ? "Applying..." : "Apply to trip"}
-                            </button>
-                          </Gated>
-                        </div>
-                      )}
-                      
                       <Gated reason={perms.editReason}>
                         <button
                           onClick={() => handleAddDay({ scheduledDate: null })}
@@ -388,6 +392,28 @@ export default function ItineraryDetailPage() {
                       </button>
                     </div>
                   </div>
+
+                  {/* Where my changes are, and what to do with them */}
+                  {isDraftMode && hasUnsavedChanges && (
+                    <ChangeBar
+                      kind="draft"
+                      count={plannedSuggestionCount || Object.keys(modifiedStops).length}
+                      perms={perms}
+                      isApplying={isLoading}
+                      onDiscard={handleDraftDiscard}
+                      onSuggestInstead={handleSuggestInstead}
+                      onApply={handleDraftSave}
+                    />
+                  )}
+                  {isSuggesting && (
+                    <ChangeBar
+                      kind="suggesting"
+                      unsent={unsentCount}
+                      status={saveStatus}
+                      onDiscardAll={handleDiscardSuggestions}
+                      onSend={handleSendSuggestions}
+                    />
+                  )}
 
                   <div className="flex-1 w-full overflow-y-auto hide-scrollbar p-6 bg-slate-50/30 scroll-smooth">
                     <DragDropContext onDragEnd={onDragEnd}>
@@ -405,16 +431,17 @@ export default function ItineraryDetailPage() {
                                   >
                                     <DayColumn
                                       day={day}
-                                      modifiedStops={modifiedStops}
+                                      modifiedStops={isSuggesting ? {} : modifiedStops}
+                                      marks={isSuggesting ? marks : undefined}
                                       onRemoveDay={handleRemoveDay}
                                       onAddStop={(dayId, payload, placeName) => {
-                                        if (!isDraftMode) return handleAddStop(dayId, payload)
+                                        if (!isStaged) return handleAddStop(dayId, payload)
                                         dispatchDraftActions([{ action: 'add', day_number: day.dayNumber, name: placeName, ...payload }])
                                         setAddStopDayId(null)
                                       }}
-                                      onUpdateStop={(stopId, payload) => isDraftMode ? dispatchDraftActions([{ action: 'update', id: stopId, day_number: day.dayNumber, ...payload }]) : handleUpdateStop(stopId, payload)}
-                                      onRemoveStop={(stopId) => isDraftMode ? dispatchDraftActions([{ action: 'remove', id: stopId, day_number: day.dayNumber }]) : handleRemoveStop(stopId)}
-                                      isDraftMode={isDraftMode}
+                                      onUpdateStop={(stopId, payload) => isStaged ? dispatchDraftActions([{ action: 'update', id: stopId, day_number: day.dayNumber, ...payload }]) : handleUpdateStop(stopId, payload)}
+                                      onRemoveStop={(stopId) => isStaged ? dispatchDraftActions([{ action: 'remove', id: stopId, day_number: day.dayNumber }]) : handleRemoveStop(stopId)}
+                                      isDraftMode={isStaged}
                                       onRestoreDay={(dayId) => dispatchDraftActions([{ action: 'restore_day', id: dayId, day_number: day.dayNumber }])}
                                       onRestoreStop={(stopId) => dispatchDraftActions([{ action: 'restore_stop', id: stopId, day_number: day.dayNumber }])}
                                       onHardRemoveStop={(stopId) => dispatchDraftActions([{ action: 'hard_remove', id: stopId, day_number: day.dayNumber }])}
@@ -479,7 +506,7 @@ export default function ItineraryDetailPage() {
                     chat={chat}
                     workspaceDraft={displayItinerary}
                     modifiedStops={modifiedStops}
-                    isDraftMode={isDraftMode}
+                    isDraftMode={isStaged}
                     disabledReason={perms.aiReason}
                   />
                 </ResizablePanel>

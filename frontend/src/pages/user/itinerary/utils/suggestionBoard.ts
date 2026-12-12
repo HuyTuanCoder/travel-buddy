@@ -196,8 +196,13 @@ export function diffBoard(
   const boardDayOfStop = new Map<string, ItineraryDayResponse>()
   for (const day of board.days) for (const stop of day.stops) boardDayOfStop.set(stop.id, day)
 
-  for (const day of board.days) {
-    if (realDayIds.has(day.id) && day.isDraftDeleted) {
+  // A day is being removed when it is marked as removed or has been taken off the board altogether
+  const dayIsGone = (dayId: string) => {
+    const day = board.days.find((candidate) => candidate.id === dayId)
+    return !day || !!day.isDraftDeleted
+  }
+  for (const day of itinerary.days) {
+    if (dayIsGone(day.id)) {
       const content: DayRemoveContent = { remove: true }
       planned.push({ key: `dayrm:${day.id}`, kind: 'DAY_REMOVE', targetId: day.id, content })
     }
@@ -212,7 +217,11 @@ export function diffBoard(
     planned.push({ key: `newday:${day.id}`, kind: 'NEW_DAY', targetId: null, content })
   }
 
-  const originalOrder = [...itinerary.days].sort((a, b) => a.dayNumber - b.dayNumber).map((day) => day.id)
+  const boardDayIds = new Set(board.days.map((day) => day.id))
+  const originalOrder = [...itinerary.days]
+    .filter((day) => boardDayIds.has(day.id))
+    .sort((a, b) => a.dayNumber - b.dayNumber)
+    .map((day) => day.id)
   const wantedOrder = board.days
     .filter((day) => realDayIds.has(day.id))
     .sort((a, b) => a.dayNumber - b.dayNumber)
@@ -233,7 +242,7 @@ export function diffBoard(
     const edited = day?.stops.find((candidate) => candidate.id === stopId)
     if (!day || !edited) {
       // Taken off the board; if its whole day is being removed, that suggestion already covers it
-      if (!board.days.find((d) => d.id === dayId)?.isDraftDeleted) planned.push(removal)
+      if (!dayIsGone(dayId)) planned.push(removal)
       continue
     }
     if (day.isDraftDeleted) {
