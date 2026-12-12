@@ -75,6 +75,18 @@ public class AccessGuard {
   }
 
   /**
+   * Can this user use the AI chat? OWNER and EDITOR can, in either collaboration mode (the AI only drafts, and
+   * its changes become suggestions or a private draft); a VIEWER cannot.
+   */
+  public void verifyAiAccess(UUID itineraryId, String userId) {
+    ItineraryMember member = verifyMembership(itineraryId, userId);
+    if (member.getRole() != MemberRole.OWNER && member.getRole() != MemberRole.EDITOR) {
+      throw new AccessDeniedException(
+          "User " + userId + " cannot use the AI chat on itinerary " + itineraryId);
+    }
+  }
+
+  /**
    * Can this user make or send suggestions? OWNER and EDITOR can in either collaboration mode; a VIEWER cannot.
    * A completed or cancelled trip takes no new suggestions.
    */

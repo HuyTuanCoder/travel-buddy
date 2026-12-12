@@ -107,6 +107,25 @@ class AccessGuardTest {
         () -> accessGuard.verifyEditPermission(tripId, "stranger"));
   }
 
+  @ParameterizedTest
+  @EnumSource(value = MemberRole.class, names = {"OWNER", "EDITOR"})
+  void verifyAiAccess_allowsOwnerAndEditorInAnyMode(MemberRole role) {
+    when(memberRepository.findByItineraryIdAndUserId(tripId, "user-1"))
+        .thenReturn(Optional.of(memberWithRole(role)));
+
+    assertDoesNotThrow(() -> accessGuard.verifyAiAccess(tripId, "user-1"));
+  }
+
+  @Test
+  void verifyAiAccess_deniesViewerAndNonMember() {
+    when(memberRepository.findByItineraryIdAndUserId(tripId, "viewer-1"))
+        .thenReturn(Optional.of(memberWithRole(MemberRole.VIEWER)));
+    when(memberRepository.findByItineraryIdAndUserId(tripId, "stranger")).thenReturn(Optional.empty());
+
+    assertThrows(AccessDeniedException.class, () -> accessGuard.verifyAiAccess(tripId, "viewer-1"));
+    assertThrows(AccessDeniedException.class, () -> accessGuard.verifyAiAccess(tripId, "stranger"));
+  }
+
   @Test
   void verifyOwnership_allowsOwnerAndDeniesEditorOrViewer() {
     when(memberRepository.findByItineraryIdAndUserId(tripId, "owner"))
