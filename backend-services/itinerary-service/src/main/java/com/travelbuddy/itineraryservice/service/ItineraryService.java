@@ -126,6 +126,10 @@ public class ItineraryService {
 
     // 6. Assemble the full nested response, injecting location data into stops
     ItineraryDetailResponse response = mapper.toDetailResponse(itinerary, members, days, stopsByDayId, locationData);
+    members.stream()
+        .filter(member -> member.getUserId().equals(userId))
+        .findFirst()
+        .ifPresent(member -> response.setRole(member.getRole()));
     log.info("[getItineraryDetail] <<< Output: {}", response);
     return response;
   }
@@ -141,6 +145,12 @@ public class ItineraryService {
 
     // 2. Verify the user has OWNER or EDITOR role
     accessGuard.verifyEditPermission(itineraryId, userId);
+
+    // Changing who may edit directly is the owner's decision, not an editor's
+    if (request.getCollaborationMode() != null) {
+      accessGuard.verifyOwnership(itineraryId, userId);
+      itinerary.setCollaborationMode(request.getCollaborationMode());
+    }
 
     // 3. Apply only the non-null fields from the request (partial update)
     if (request.getTitle() != null) {

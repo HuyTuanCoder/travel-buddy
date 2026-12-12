@@ -1,5 +1,6 @@
 package com.travelbuddy.itineraryservice.dto;
 
+import com.travelbuddy.itineraryservice.model.CollaborationMode;
 import com.travelbuddy.itineraryservice.model.ItineraryStatus;
 import jakarta.validation.constraints.Size;
 
@@ -12,6 +13,8 @@ public class UpdateItineraryRequest {
   private String timezone;
 
   private ItineraryStatus status;
+  // Owner only: who may change the itinerary directly
+  private CollaborationMode collaborationMode;
 
   public UpdateItineraryRequest() {}
 
@@ -21,11 +24,14 @@ public class UpdateItineraryRequest {
   public String getTimezone() { return timezone; }
   public void setTimezone(String timezone) { this.timezone = timezone; }
 
+  public CollaborationMode getCollaborationMode() { return collaborationMode; }
+  public void setCollaborationMode(CollaborationMode collaborationMode) { this.collaborationMode = collaborationMode; }
+
   public ItineraryStatus getStatus() { return status; }
   public void setStatus(ItineraryStatus status) { this.status = status; }
 
   @Override
   public String toString() {
-    return "UpdateItineraryRequest{title='" + title + "', timezone='" + timezone + "', status=" + status + "}";
+    return "UpdateItineraryRequest{title='" + title + "', timezone='" + timezone + "', status=" + status + ", collaborationMode=" + collaborationMode + "}";
   }
 }

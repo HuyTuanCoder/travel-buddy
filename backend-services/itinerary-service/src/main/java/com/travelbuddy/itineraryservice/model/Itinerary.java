@@ -26,6 +26,11 @@ public class Itinerary {
   @Column(nullable = false)
   private String timezone;
 
+  // columnDefinition gives rows that already exist the OPEN default when the column is added
+  @Enumerated(EnumType.STRING)
+  @Column(name = "collaboration_mode", nullable = false, columnDefinition = "varchar(16) default 'OPEN'")
+  private CollaborationMode collaborationMode = CollaborationMode.OPEN;
+
   @Column(name = "created_at", nullable = false, updatable = false)
   private Instant createdAt;
 
@@ -83,6 +88,14 @@ public class Itinerary {
 
   public void setTimezone(String timezone) {
     this.timezone = timezone;
+  }
+
+  public CollaborationMode getCollaborationMode() {
+    return collaborationMode;
+  }
+
+  public void setCollaborationMode(CollaborationMode collaborationMode) {
+    this.collaborationMode = collaborationMode;
   }
 
   public Instant getCreatedAt() {

@@ -2,6 +2,7 @@ package com.travelbuddy.itineraryservice.service;
 
 import com.travelbuddy.itineraryservice.exception.AccessDeniedException;
 import com.travelbuddy.itineraryservice.exception.ItineraryNotFoundException;
+import com.travelbuddy.itineraryservice.model.CollaborationMode;
 import com.travelbuddy.itineraryservice.model.Itinerary;
 import com.travelbuddy.itineraryservice.model.ItineraryMember;
 import com.travelbuddy.itineraryservice.model.MemberRole;
@@ -66,13 +67,31 @@ class AccessGuardTest {
     assertThrows(ItineraryNotFoundException.class, () -> accessGuard.verifyItineraryExists(tripId));
   }
 
+  private Itinerary tripIn(CollaborationMode mode) {
+    Itinerary itinerary = new Itinerary();
+    itinerary.setId(tripId);
+    itinerary.setCollaborationMode(mode);
+    return itinerary;
+  }
+
   @ParameterizedTest
-  @EnumSource(value = MemberRole.class, names = {"OWNER", "EDITOR"})
-  void verifyEditPermission_allowsOwnerAndEditorIndependently(MemberRole role) {
+  @EnumSource(CollaborationMode.class)
+  void verifyEditPermission_ownerMayAlwaysEdit(CollaborationMode mode) {
     when(memberRepository.findByItineraryIdAndUserId(tripId, "user-1"))
-        .thenReturn(Optional.of(memberWithRole(role)));
+        .thenReturn(Optional.of(memberWithRole(MemberRole.OWNER)));
 
     assertDoesNotThrow(() -> accessGuard.verifyEditPermission(tripId, "user-1"));
+  }
+
+  @Test
+  void verifyEditPermission_editorMayEditOnlyInOpenMode() {
+    when(memberRepository.findByItineraryIdAndUserId(tripId, "user-1"))
+        .thenReturn(Optional.of(memberWithRole(MemberRole.EDITOR)));
+    when(itineraryRepository.findById(tripId))
+        .thenReturn(Optional.of(tripIn(CollaborationMode.OPEN)), Optional.of(tripIn(CollaborationMode.REVIEW)));
+
+    assertDoesNotThrow(() -> accessGuard.verifyEditPermission(tripId, "user-1"));
+    assertThrows(AccessDeniedException.class, () -> accessGuard.verifyEditPermission(tripId, "user-1"));
   }
 
   @Test
