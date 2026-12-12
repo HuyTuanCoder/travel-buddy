@@ -3,6 +3,7 @@ from langchain_core.messages import AIMessage
 from src.schemas.agent import AgentState
 from src.core.config import get_llm
 from src.core.telemetry import publish_thought
+from src.core.session import stream_channel_for
 import asyncio
 from langchain_core.runnables import RunnableConfig
 from src.core.error_handlers import node_error_boundary
@@ -23,7 +24,7 @@ async def early_exit_node(state: AgentState, config: RunnableConfig):
     
     thread_id = config.get("configurable", {}).get("thread_id", "")
     if thread_id:
-        await publish_thought(f"stream:{thread_id}", f"Generating fast response for {intent}...")
+        await publish_thought(stream_channel_for(config), f"Generating fast response for {intent}...")
     
     llm = get_llm(temperature=0.7) # Slightly higher temp for conversational tone
     

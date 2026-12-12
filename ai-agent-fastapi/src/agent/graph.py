@@ -30,6 +30,7 @@ from src.agent.tools.draft import (
 )
 from src.workers.memory_tasks import process_evicted_memory
 from src.core.telemetry import publish_thought
+from src.core.session import stream_channel_for
 from langchain_core.runnables import RunnableConfig
 
 logger = logging.getLogger(__name__)
@@ -191,11 +192,12 @@ Return ONLY the updated paragraph.
     texts_to_extract = [msg.content for msg in messages_to_drop if isinstance(msg.content, str)]
     
     user_id = config.get("configurable", {}).get("user_id", "default_user")
-    trip_id = config.get("configurable", {}).get("thread_id", "default_trip")
+    # trip_id scopes long-term memory; thread_id is the per-person chat and may carry a user suffix
+    trip_id = config.get("configurable", {}).get("trip_id") or config.get("configurable", {}).get("thread_id", "default_trip")
     
     if texts_to_extract:
         if trip_id != "default_trip":
-            await publish_thought(f"stream:{trip_id}", f"\n\n> Archiving {len(texts_to_extract)} old messages to Long-Term Memory...\n")
+            await publish_thought(stream_channel_for(config), f"\n\n> Archiving {len(texts_to_extract)} old messages to Long-Term Memory...\n")
                 
         # Fire and forget async Celery task
         process_evicted_memory.delay(texts_to_extract, user_id, trip_id)

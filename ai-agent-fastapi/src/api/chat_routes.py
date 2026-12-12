@@ -11,7 +11,8 @@ import redis.asyncio as redis
 # We import the celery tasks from the modular workers directory
 from src.workers.itinerary_tasks import process_chat_message
 from src.workers.setup import celery_app
-from src.core.trip_access import verify_trip_membership
+from src.core.session import chat_thread_id, stream_channel
+from src.core.trip_access import verify_ai_access, verify_trip_membership
 
 REDIS_URL = os.getenv("REDIS_URL", "redis://redis:6379/0")
 
@@ -50,7 +51,8 @@ async def chat_endpoint(
     We leverage the Spring API Gateway injected headers for distributed tracing/auth.
     """
     user_id = _require_valid_user_id(x_user_id)
-    await verify_trip_membership(request.trip_id, user_id)
+    # Viewers may read a trip but not use the AI on it
+    await verify_ai_access(request.trip_id, user_id)
     process_chat_message.delay(
         trip_id=request.trip_id,
         message=request.message,
@@ -72,14 +74,14 @@ async def finalize_endpoint(
     Forces an immediate background extraction of the unevicted chat history for this trip.
     """
     user_id = _require_valid_user_id(x_user_id)
-    await verify_trip_membership(request.trip_id, user_id)
+    await verify_ai_access(request.trip_id, user_id)
     from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
     from src.core.database import DATABASE_URL
     from src.workers.memory_tasks import process_evicted_memory
     
     conn_string = DATABASE_URL.replace("+asyncpg", "")
     async with AsyncPostgresSaver.from_conn_string(conn_string) as checkpointer:
-        config = {"configurable": {"thread_id": request.trip_id}}
+        config = {"configurable": {"thread_id": chat_thread_id(request.trip_id, user_id)}}
         state_tuple = await checkpointer.aget_tuple(config)
         
         if state_tuple and state_tuple.checkpoint:
@@ -113,7 +115,8 @@ async def chat_history(trip_id: str, x_user_id: Optional[str] = Header(None)):
 
     async with AsyncSessionLocal() as session:
         result = await session.execute(
-            select(ChatHistory).where(ChatHistory.trip_id == trip_uuid)
+            select(ChatHistory).where(
+                ChatHistory.trip_id == trip_uuid, ChatHistory.user_id == uuid.UUID(user_id))
         )
         history_record = result.scalars().first()
         
@@ -145,15 +148,22 @@ SSE_TIMEOUT = 120
 SSE_HEARTBEAT_INTERVAL = 15
 
 @router.get("/chat/{trip_id}/stream")
-async def stream_chat(trip_id: str, request: Request):
+async def stream_chat(trip_id: str, request: Request, x_user_id: Optional[str] = Header(None)):
     """
     Server-Sent Events (SSE) endpoint to stream real-time updates from Redis Pub/Sub.
     Includes a server-side timeout and periodic heartbeat keepalives.
+
+    The stream is per person: the caller (identified by the gateway's X-User-Id) only ever receives the channel of
+    their own chat, and must be a member of the trip.
     """
+    user_id = _require_valid_user_id(x_user_id)
+    await verify_trip_membership(trip_id, user_id)
+    channel = stream_channel(trip_id, user_id)
+
     async def event_generator():
         redis_client = redis.from_url(REDIS_URL)
         pubsub = redis_client.pubsub()
-        await pubsub.subscribe(f"stream:{trip_id}")
+        await pubsub.subscribe(channel)
         
         import time
         last_heartbeat_time = time.monotonic()
@@ -198,7 +208,7 @@ async def stream_chat(trip_id: str, request: Request):
             print(f"FATAL SSE ERROR: {e}\n{error_trace}")
             yield f"event: error\ndata: {str(e)}\n\n"
         finally:
-            await pubsub.unsubscribe(f"stream:{trip_id}")
+            await pubsub.unsubscribe(channel)
             await redis_client.close()
             
     return StreamingResponse(event_generator(), media_type="text/event-stream")

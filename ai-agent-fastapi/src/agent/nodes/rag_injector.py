@@ -5,6 +5,7 @@ from src.schemas.agent import AgentState
 from src.memory.embeddings import embed_text
 from src.memory.vector_db import search_memories
 from src.core.telemetry import publish_thought
+from src.core.session import stream_channel_for
 from langchain_core.runnables import RunnableConfig
 from src.core.error_handlers import node_error_boundary
 
@@ -43,7 +44,9 @@ async def inject_memories(state: AgentState, config: RunnableConfig):
     
     # Search long-term memory (scoped so TEMPORARY facts stay isolated to the active trip)
     logger.info(f"Searching Qdrant for memories related to: {query_text[:50]}...")
-    memories = search_memories(vector, user_id=user_id, trip_id=thread_id or None, limit=5)
+    memories = search_memories(
+        vector, user_id=user_id,
+        trip_id=config.get("configurable", {}).get("trip_id") or thread_id or None, limit=5)
     
     if memories:
         # Format the memories into a system prompt
@@ -57,7 +60,7 @@ async def inject_memories(state: AgentState, config: RunnableConfig):
         logger.info(f"Injected {len(memories)} memories into context.")
         
         if thread_id:
-            await publish_thought(f"stream:{thread_id}", f"\n\n> Injected {len(memories)} Passive Memories into context.\n")
+            await publish_thought(stream_channel_for(config), f"\n\n> Injected {len(memories)} Passive Memories into context.\n")
         
         # We return the context as a separate state variable so it doesn't pollute the permanent messages array.
         return {"rag_context": memory_context}

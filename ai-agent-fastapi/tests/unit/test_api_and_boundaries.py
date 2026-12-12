@@ -22,6 +22,7 @@ def _allow_all_trip_access(monkeypatch: pytest.MonkeyPatch) -> None:
         return None
 
     monkeypatch.setattr(chat_routes, "verify_trip_membership", _ok)
+    monkeypatch.setattr(chat_routes, "verify_ai_access", _ok)
 
 
 def _build_test_client() -> TestClient:
@@ -150,11 +151,23 @@ def test_stream_chat_forwards_redis_chunks_until_done(monkeypatch: pytest.Monkey
         async def close(self):
             state["closed"] = True
 
-    monkeypatch.setattr(chat_routes.redis, "from_url", lambda _url: _FakeRedis())
-    client = _build_test_client()
+    subscribed: list[str] = []
+    original_subscribe = _FakePubSub.subscribe
 
-    res = client.get("/ai/chat/trip-1/stream")
+    async def _recording_subscribe(self, channel: str):
+        subscribed.append(channel)
+        return await original_subscribe(self, channel)
+
+    monkeypatch.setattr(_FakePubSub, "subscribe", _recording_subscribe)
+    monkeypatch.setattr(chat_routes.redis, "from_url", lambda _url: _FakeRedis())
+    _allow_all_trip_access(monkeypatch)
+    client = _build_test_client()
+    user_id = str(uuid.uuid4())
+
+    res = client.get("/ai/chat/trip-1/stream", headers={"X-User-Id": user_id})
     assert res.status_code == 200
+    # The channel is the caller's own: one chat per person per trip
+    assert subscribed == [f"stream:trip-1:{user_id}"]
     assert "text/event-stream" in res.headers["content-type"]
     assert '"content":"Hi"' in res.text
     assert '"type":"done"' in res.text

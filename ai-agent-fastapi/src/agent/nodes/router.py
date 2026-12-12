@@ -4,6 +4,7 @@ from langchain_core.messages import HumanMessage
 from src.schemas.agent import AgentState
 from src.core.config import get_llm
 from src.core.telemetry import publish_thought
+from src.core.session import stream_channel_for
 from langchain_core.runnables import RunnableConfig
 from src.core.error_handlers import node_error_boundary
 
@@ -27,7 +28,7 @@ async def semantic_router(state: AgentState, config: RunnableConfig):
     """
     thread_id = config.get("configurable", {}).get("thread_id", "")
     if thread_id:
-        await publish_thought(f"stream:{thread_id}", "Semantic Router checking message intent...")
+        await publish_thought(stream_channel_for(config), "Semantic Router checking message intent...")
 
     messages = state.get("messages", [])
     if not messages:

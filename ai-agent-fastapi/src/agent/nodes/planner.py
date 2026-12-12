@@ -8,6 +8,7 @@ import json
 from src.schemas.agent import AgentState
 from src.core.config import get_llm
 from src.core.telemetry import publish_thought
+from src.core.session import stream_channel_for
 from langchain_core.runnables import RunnableConfig
 from src.core.error_handlers import node_error_boundary
 
@@ -26,7 +27,7 @@ async def plan_itinerary(state: AgentState, config: RunnableConfig):
     """
     thread_id = config.get("configurable", {}).get("thread_id", "")
     if thread_id:
-        await publish_thought(f"stream:{thread_id}", "Analyzing request constraints and building step-by-step checklist...")
+        await publish_thought(stream_channel_for(config), "Analyzing request constraints and building step-by-step checklist...")
 
     messages = state.get("messages", [])
     if not messages:
@@ -127,7 +128,7 @@ async def plan_itinerary(state: AgentState, config: RunnableConfig):
         
     if thread_id and steps:
         formatted_steps = "\n> ".join(steps)
-        await publish_thought(f"stream:{thread_id}", f"\n\n> Created Execution Plan:\n> {formatted_steps}\n")
+        await publish_thought(stream_channel_for(config), f"\n\n> Created Execution Plan:\n> {formatted_steps}\n")
     
     # Reset retry_count on new plan
     return {
