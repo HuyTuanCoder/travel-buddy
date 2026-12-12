@@ -22,6 +22,10 @@ public class ItineraryMapper {
     itinerary.setOwnerId(ownerId);
     itinerary.setTitle(request.getTitle());
     itinerary.setTimezone(request.getTimezone());
+    itinerary.setDestinationName(request.getDestinationName());
+    itinerary.setDestinationPlaceId(request.getDestinationPlaceId());
+    itinerary.setStartDate(request.getStartDate());
+    itinerary.setEndDate(request.getEndDate());
     // status defaults to DRAFT via the entity, createdAt/updatedAt set by @PrePersist
     return itinerary;
   }
@@ -35,6 +39,7 @@ public class ItineraryMapper {
     response.setTitle(itinerary.getTitle());
     response.setStatus(itinerary.getStatus());
     response.setTimezone(itinerary.getTimezone());
+    copyDestinationAndDates(itinerary, response);
     response.setCollaborationMode(itinerary.getCollaborationMode());
     response.setCreatedAt(itinerary.getCreatedAt());
     response.setUpdatedAt(itinerary.getUpdatedAt());
@@ -50,6 +55,7 @@ public class ItineraryMapper {
     response.setTitle(itinerary.getTitle());
     response.setStatus(itinerary.getStatus());
     response.setTimezone(itinerary.getTimezone());
+    copyDestinationAndDates(itinerary, response);
     response.setCollaborationMode(itinerary.getCollaborationMode());
     response.setRole(membership.getRole());
     response.setCreatedAt(itinerary.getCreatedAt());
@@ -69,6 +75,7 @@ public class ItineraryMapper {
     response.setTitle(itinerary.getTitle());
     response.setStatus(itinerary.getStatus());
     response.setTimezone(itinerary.getTimezone());
+    copyDestinationAndDates(itinerary, response);
     response.setCollaborationMode(itinerary.getCollaborationMode());
     response.setCreatedAt(itinerary.getCreatedAt());
     response.setUpdatedAt(itinerary.getUpdatedAt());
@@ -84,6 +91,26 @@ public class ItineraryMapper {
         .collect(Collectors.toList()));
 
     return response;
+  }
+
+  // The three trip responses share these four fields but not a base class
+  private void copyDestinationAndDates(Itinerary itinerary, Object response) {
+    if (response instanceof ItineraryResponse r) {
+      r.setDestinationName(itinerary.getDestinationName());
+      r.setDestinationPlaceId(itinerary.getDestinationPlaceId());
+      r.setStartDate(itinerary.getStartDate());
+      r.setEndDate(itinerary.getEndDate());
+    } else if (response instanceof ItinerarySummaryResponse r) {
+      r.setDestinationName(itinerary.getDestinationName());
+      r.setDestinationPlaceId(itinerary.getDestinationPlaceId());
+      r.setStartDate(itinerary.getStartDate());
+      r.setEndDate(itinerary.getEndDate());
+    } else if (response instanceof ItineraryDetailResponse r) {
+      r.setDestinationName(itinerary.getDestinationName());
+      r.setDestinationPlaceId(itinerary.getDestinationPlaceId());
+      r.setStartDate(itinerary.getStartDate());
+      r.setEndDate(itinerary.getEndDate());
+    }
   }
 
   // --- Member / Invitation mappers (public — used by MemberService) ---
