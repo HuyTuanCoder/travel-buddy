@@ -37,6 +37,16 @@ describe('member panel', () => {
     expect(onInvite).toHaveBeenCalledWith('friend', 'VIEWER')
   })
 
+  it('greys out inviting and managing members for anyone but the owner', async () => {
+    const handlers = { onInvite: vi.fn(), onRemoveMember: vi.fn(), onUpdateRole: vi.fn(), onTransferOwnership: vi.fn() }
+    render(<MemberPanel members={makeMembers()} {...handlers} ownerOnlyReason="Only the owner can do this" />)
+    expect((screen.getByRole('button', { name: 'Send invite' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByPlaceholderText('User ID') as HTMLInputElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: '✕' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: 'Make Owner' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getAllByTitle('Only the owner can do this').length).toBeGreaterThan(2)
+  })
+
   it('changes a role', async () => {
     const { onUpdateRole, user } = renderPanel()
     await user.selectOptions(screen.getByDisplayValue('EDITOR'), 'VIEWER')

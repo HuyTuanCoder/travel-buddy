@@ -51,7 +51,8 @@ beforeEach(() => {
   frames = installFakeStream()
 })
 
-async function open() {
+async function open(trip?: ReturnType<typeof makeTrip>) {
+  if (trip) serveTrip(api, trip)
   render(
     <MemoryRouter initialEntries={['/trips/trip-1']}>
       <Routes>
@@ -65,7 +66,7 @@ async function open() {
 
 type User = Awaited<ReturnType<typeof open>>
 const turnDraftModeOn = (user: User) => user.click(screen.getByRole('button', { name: /Draft Mode: OFF/ }))
-const saveButton = () => screen.queryByRole('button', { name: 'Save' })
+const saveButton = () => screen.queryByRole('button', { name: 'Apply to trip' })
 const aiSends = (action: object) => {
   act(() => FakeEventSource.latest.emit('draft_update', JSON.stringify([action])))
   act(() => frames.flushFrames())
@@ -276,5 +277,53 @@ describe('trip page', () => {
     await turnDraftModeOn(user)
     await addStopToDayOne(user)
     expect(screen.queryByText('Add a stop')).toBeNull()
+  })
+
+  describe('what each role may do', () => {
+    const disabled = (name: string | RegExp) => (screen.getByRole('button', { name }) as HTMLButtonElement).disabled
+
+    it('greys out every editing control for a viewer, with the reason on hover', async () => {
+      await open(makeTrip({ role: 'VIEWER' }))
+      expect(disabled(/Draft Mode/)).toBe(true)
+      expect(disabled(/Archive|Activate/)).toBe(true)
+      expect(disabled('+ Add Day')).toBe(true)
+      for (const button of screen.getAllByRole('button', { name: '+ Stop' })) expect((button as HTMLButtonElement).disabled).toBe(true)
+      for (const button of screen.getAllByRole('button', { name: 'Remove' })) expect((button as HTMLButtonElement).disabled).toBe(true)
+      for (const button of screen.getAllByRole('button', { name: 'Edit stop' })) expect((button as HTMLButtonElement).disabled).toBe(true)
+      expect(screen.getAllByTitle("Viewers can't edit").length).toBeGreaterThan(3)
+      expect(screen.getByTitle("Viewers can't use the AI assistant")).toBeTruthy()
+      expect(disabled('Delete')).toBe(true)
+      expect(screen.getByTitle('Only the owner can do this')).toBeTruthy()
+    })
+
+    it('keeps an editor out of direct changes while the owner reviews them', async () => {
+      await open(makeTrip({ role: 'EDITOR', collaborationMode: 'REVIEW' }))
+      expect(disabled(/Draft Mode/)).toBe(true)
+      expect(disabled('+ Add Day')).toBe(true)
+      expect(screen.getAllByTitle('The owner reviews changes').length).toBeGreaterThan(3)
+      // The AI assistant stays available: its changes become suggestions
+      expect(screen.queryByTitle("Viewers can't use the AI assistant")).toBeNull()
+    })
+
+    it('lets an editor change the trip directly in Open mode, but not delete it', async () => {
+      await open(makeTrip({ role: 'EDITOR', collaborationMode: 'OPEN' }))
+      expect(disabled(/Draft Mode/)).toBe(false)
+      expect(disabled('+ Add Day')).toBe(false)
+      expect(disabled('Delete')).toBe(true)
+    })
+
+    it('leaves everything on for the owner, in either mode', async () => {
+      await open(makeTrip({ role: 'OWNER', collaborationMode: 'REVIEW' }))
+      expect(disabled(/Draft Mode/)).toBe(false)
+      expect(disabled('Delete')).toBe(false)
+      expect(screen.queryByTitle('Only the owner can do this')).toBeNull()
+    })
+
+    it('does not let a viewer drag a stop, and the server is never asked', async () => {
+      await open(makeTrip({ role: 'VIEWER' }))
+      expect(screen.getAllByTitle("Viewers can't edit").length).toBeGreaterThan(0)
+      expect(mock.post).not.toHaveBeenCalled()
+      expect(mock.put).not.toHaveBeenCalled()
+    })
   })
 })

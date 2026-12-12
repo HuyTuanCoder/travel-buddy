@@ -14,7 +14,7 @@ export const makeStop = (id: string, visitOrder: number, extra: Partial<TripStop
 })
 
 /** A trip with two stops on day 1 and an empty day 2. A new object on every call. */
-export const makeTrip = (): ItineraryDetailResponse => ({
+export const makeTrip = (overrides: Partial<ItineraryDetailResponse> = {}): ItineraryDetailResponse => ({
   id: 'trip-1',
   ownerId: 'owner-1',
   title: 'Tokyo',
@@ -37,6 +37,7 @@ export const makeTrip = (): ItineraryDetailResponse => ({
     },
     { id: 'day-2', dayNumber: 2, scheduledDate: null, stops: [] },
   ],
+  ...overrides,
 })
 
 export const makeMembers = (): MemberListResponse => ({

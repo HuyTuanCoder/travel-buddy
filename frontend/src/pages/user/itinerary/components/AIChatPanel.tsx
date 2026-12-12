@@ -4,15 +4,18 @@ import remarkGfm from 'remark-gfm';
 import { Send, Bot, User, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import type { useAIChat } from '../hooks/useAIChat';
+import Gated from './Gated';
 
 interface AIChatPanelProps {
   chat: ReturnType<typeof useAIChat>;
   workspaceDraft: any;
   modifiedStops: any;
   isDraftMode: boolean;
+  /** Set when the person may not use the assistant: the input greys out, with this as the hover reason */
+  disabledReason?: string | null;
 }
 
-export default function AIChatPanel({ chat, workspaceDraft, modifiedStops, isDraftMode }: AIChatPanelProps) {
+export default function AIChatPanel({ chat, workspaceDraft, modifiedStops, isDraftMode, disabledReason }: AIChatPanelProps) {
   const { messages, currentThought, isThinking, sendMessage } = chat;
   const [input, setInput] = useState('');
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -26,7 +29,7 @@ export default function AIChatPanel({ chat, workspaceDraft, modifiedStops, isDra
   }, [messages, currentThought]);
 
   const handleSend = () => {
-    if (!input.trim() || isThinking) return;
+    if (!input.trim() || isThinking || disabledReason) return;
     sendMessage(input, workspaceDraft, modifiedStops, isDraftMode);
     setInput('');
   };
@@ -100,6 +103,7 @@ export default function AIChatPanel({ chat, workspaceDraft, modifiedStops, isDra
 
       {/* Input Area */}
       <div className="p-4 bg-white border-t border-slate-200">
+        <Gated reason={disabledReason} className="block">
         <div className="relative flex items-end gap-2 bg-slate-50 border border-slate-200 rounded-lg p-2 focus-within:ring-1 focus-within:ring-emerald-500 focus-within:border-emerald-500 transition-all">
           <textarea
             className="flex-1 max-h-32 min-h-[40px] bg-transparent resize-none outline-none py-2 px-2 text-sm text-slate-800 placeholder:text-slate-400"
@@ -107,18 +111,19 @@ export default function AIChatPanel({ chat, workspaceDraft, modifiedStops, isDra
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={handleKeyDown}
-            disabled={isThinking}
+            disabled={isThinking || !!disabledReason}
             rows={1}
           />
           <Button 
             size="icon" 
             className="h-10 w-10 shrink-0 bg-emerald-600 hover:bg-emerald-700 shadow-sm"
             onClick={handleSend}
-            disabled={!input.trim() || isThinking}
+            disabled={!input.trim() || isThinking || !!disabledReason}
           >
             <Send className="w-4 h-4" />
           </Button>
         </div>
+        </Gated>
         <p className="text-center text-[10px] text-slate-400 mt-2 font-medium">
           AI can make mistakes. Please verify the draft before approving.
         </p>

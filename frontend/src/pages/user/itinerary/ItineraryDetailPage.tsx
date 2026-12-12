@@ -19,6 +19,8 @@ import MemberPanel from './components/MemberPanel'
 import TripMapVisualizer from './components/TripMapVisualizer'
 import VerticalSidebar from './components/VerticalSidebar'
 import AIChatPanel from './components/AIChatPanel'
+import Gated from './components/Gated'
+import { getPermissions } from './utils/permissions'
 import { useAIChat } from './hooks/useAIChat'
 // ==================== Status badge styles (same as TripCard) ====================
 
@@ -161,6 +163,11 @@ export default function ItineraryDetailPage() {
     )
   }
 
+  // What this person may do; the server enforces it, the page only greys controls out and says why
+  const perms = getPermissions(displayItinerary.role, displayItinerary.collaborationMode, displayItinerary.status)
+  const draftModeReason = perms.editReason
+    ?? (isDraftMode && hasUnsavedChanges ? 'Apply or discard your changes to leave Draft Mode' : null)
+
   return (
     <APIProvider apiKey={import.meta.env.VITE_GOOGLE_MAPS_API_KEY || ''}>
       <main className={`min-h-screen text-slate-900 transition-all duration-300 ${isDraftMode ? 'bg-blue-50/30 ring-2 ring-blue-500 shadow-[inset_0_0_20px_rgba(59,130,246,0.1)]' : 'bg-slate-50'}`}>
@@ -195,34 +202,41 @@ export default function ItineraryDetailPage() {
 
           {/* Trip actions */}
           <div className="flex items-center gap-2">
-            <Button
-              variant={isDraftMode ? "default" : "outline"}
-              className={isDraftMode ? "bg-blue-600 hover:bg-blue-700 text-white" : "border-slate-300 text-slate-700 hover:bg-slate-100"}
-              size="sm"
-              onClick={() => toggleDraftMode()}
-              disabled={isDraftMode && hasUnsavedChanges}
-              title={isDraftMode && hasUnsavedChanges ? 'Save or discard your changes to leave Draft Mode' : undefined}
-            >
-              <div className={`w-2 h-2 rounded-full mr-2 ${isDraftMode ? 'bg-green-400' : 'bg-slate-400'}`}></div>
-              Draft Mode: {isDraftMode ? 'ON' : 'OFF'}
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() =>
-                handleUpdateItinerary({ status: isArchivable ? 'COMPLETED' : 'UPCOMING' })
-              }
-            >
-              {isArchivable ? 'Archive' : 'Activate'}
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              className="text-red-500 border-red-200 hover:bg-red-50"
-              onClick={handleDeleteItinerary}
-            >
-              Delete
-            </Button>
+            <Gated reason={draftModeReason}>
+              <Button
+                variant={isDraftMode ? "default" : "outline"}
+                className={isDraftMode ? "bg-blue-600 hover:bg-blue-700 text-white" : "border-slate-300 text-slate-700 hover:bg-slate-100"}
+                size="sm"
+                onClick={() => toggleDraftMode()}
+                disabled={!!draftModeReason}
+              >
+                <div className={`w-2 h-2 rounded-full mr-2 ${isDraftMode ? 'bg-green-400' : 'bg-slate-400'}`}></div>
+                Draft Mode: {isDraftMode ? 'ON' : 'OFF'}
+              </Button>
+            </Gated>
+            <Gated reason={perms.editReason}>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={!perms.canEdit}
+                onClick={() =>
+                  handleUpdateItinerary({ status: isArchivable ? 'COMPLETED' : 'UPCOMING' })
+                }
+              >
+                {isArchivable ? 'Archive' : 'Activate'}
+              </Button>
+            </Gated>
+            <Gated reason={perms.ownerReason}>
+              <Button
+                variant="outline"
+                size="sm"
+                className="text-red-500 border-red-200 hover:bg-red-50"
+                disabled={!perms.isOwner}
+                onClick={handleDeleteItinerary}
+              >
+                Delete
+              </Button>
+            </Gated>
           </div>
         </div>
 
@@ -300,6 +314,7 @@ export default function ItineraryDetailPage() {
                         onRemoveMember={handleRemoveMember}
                         onUpdateRole={handleUpdateMemberRole}
                         onTransferOwnership={handleTransferOwnership}
+                        ownerOnlyReason={perms.ownerReason}
                       />
                     )}
                   </div>
@@ -346,23 +361,28 @@ export default function ItineraryDetailPage() {
                           >
                             Discard
                           </button>
-                          <button
-                            onClick={handleDraftSave}
-                            disabled={isLoading}
-                            className="flex items-center text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 px-3 py-1.5 rounded-full transition-colors whitespace-nowrap shadow-sm disabled:opacity-50"
-                          >
-                            <Save size={12} className="mr-1.5" />
-                            {isLoading ? "Saving..." : "Save"}
-                          </button>
+                          <Gated reason={perms.editReason}>
+                            <button
+                              onClick={handleDraftSave}
+                              disabled={isLoading || !perms.canEdit}
+                              className="flex items-center text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 px-3 py-1.5 rounded-full transition-colors whitespace-nowrap shadow-sm disabled:opacity-50"
+                            >
+                              <Save size={12} className="mr-1.5" />
+                              {isLoading ? "Applying..." : "Apply to trip"}
+                            </button>
+                          </Gated>
                         </div>
                       )}
                       
-                      <button
-                        onClick={() => handleAddDay({ scheduledDate: null })}
-                        className="text-xs font-semibold text-blue-600 hover:text-blue-700 bg-blue-50 hover:bg-blue-100 px-3 py-1.5 rounded-full transition-colors whitespace-nowrap"
-                      >
-                        + Add Day
-                      </button>
+                      <Gated reason={perms.editReason}>
+                        <button
+                          onClick={() => handleAddDay({ scheduledDate: null })}
+                          disabled={!perms.canEdit}
+                          className="text-xs font-semibold text-blue-600 hover:text-blue-700 bg-blue-50 hover:bg-blue-100 px-3 py-1.5 rounded-full transition-colors whitespace-nowrap disabled:opacity-50 disabled:pointer-events-none"
+                        >
+                          + Add Day
+                        </button>
+                      </Gated>
                       <button onClick={() => togglePanel('timeline')} className="text-slate-400 hover:text-slate-700 p-1 rounded hover:bg-slate-100 transition-colors">
                         <ChevronLeft size={16} />
                       </button>
@@ -375,7 +395,7 @@ export default function ItineraryDetailPage() {
                         {(provided) => (
                           <div className="space-y-8 pb-20" ref={provided.innerRef} {...provided.droppableProps}>
                             {displayItinerary.days.map((day, index) => (
-                              <Draggable key={day.id} draggableId={day.id} index={index}>
+                              <Draggable key={day.id} draggableId={day.id} index={index} isDragDisabled={!perms.canEdit}>
                                 {(dragProvided) => (
                                   <div 
                                     id={`day-${day.id}`}
@@ -403,6 +423,7 @@ export default function ItineraryDetailPage() {
                                         setAddStopDayId(addStopDayId === day.id ? null : day.id)
                                       }
                                       dragHandleProps={dragProvided.dragHandleProps}
+                                      readOnlyReason={perms.editReason}
                                     />
                                   </div>
                                 )}
@@ -459,6 +480,7 @@ export default function ItineraryDetailPage() {
                     workspaceDraft={displayItinerary}
                     modifiedStops={modifiedStops}
                     isDraftMode={isDraftMode}
+                    disabledReason={perms.aiReason}
                   />
                 </ResizablePanel>
             )}

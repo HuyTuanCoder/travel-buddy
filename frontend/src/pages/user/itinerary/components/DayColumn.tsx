@@ -7,6 +7,7 @@ import { Separator } from '@/components/ui/separator'
 import StopCard from './StopCard'
 import AddStopForm from './AddStopForm'
 import DestructiveConfirmModal from './DestructiveConfirmModal'
+import Gated from './Gated'
 import type {
   ItineraryDayResponse,
   AddStopRequest,
@@ -29,6 +30,8 @@ interface DayColumnProps {
   onRestoreStop?: (stopId: string) => void
   onHardRemoveStop?: (stopId: string) => void
   dragHandleProps?: any
+  /** Set when the person cannot change the trip: the controls grey out and show this on hover */
+  readOnlyReason?: string | null
 }
 
 // ==================== Component ====================
@@ -47,6 +50,7 @@ export default function DayColumn({
   onRestoreStop,
   onHardRemoveStop,
   dragHandleProps,
+  readOnlyReason,
 }: DayColumnProps) {
   const [isRemoveDayModalOpen, setIsRemoveDayModalOpen] = useState(false)
   // Format scheduled date if it exists
@@ -81,7 +85,11 @@ export default function DayColumn({
       {/* --- Day header --- */}
       <div className={`flex items-center justify-between mb-4 ${day.isDraftDeleted ? 'pointer-events-none' : ''}`}>
         <div className="flex items-center gap-3">
-          <div {...dragHandleProps} className="cursor-grab active:cursor-grabbing text-slate-300 hover:text-slate-500">
+          <div
+            {...dragHandleProps}
+            title={readOnlyReason ?? undefined}
+            className={readOnlyReason ? 'cursor-not-allowed text-slate-200' : 'cursor-grab active:cursor-grabbing text-slate-300 hover:text-slate-500'}
+          >
             <GripVertical size={18} />
           </div>
           <Badge variant="outline" className="bg-slate-50 text-slate-700 border-slate-200 font-semibold">
@@ -94,22 +102,28 @@ export default function DayColumn({
 
         {/* Day actions */}
         <div className="flex items-center gap-1">
-          <Button
-            variant="ghost"
-            size="sm"
-            className="text-xs text-slate-500 hover:text-slate-700"
-            onClick={onToggleAddStop}
-          >
-            + Stop
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="text-xs text-red-400 hover:text-red-600"
-            onClick={() => isDraftMode ? onRemoveDay(day.id) : setIsRemoveDayModalOpen(true)}
-          >
-            Remove
-          </Button>
+          <Gated reason={readOnlyReason}>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="text-xs text-slate-500 hover:text-slate-700"
+              onClick={onToggleAddStop}
+              disabled={!!readOnlyReason}
+            >
+              + Stop
+            </Button>
+          </Gated>
+          <Gated reason={readOnlyReason}>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="text-xs text-red-400 hover:text-red-600"
+              onClick={() => isDraftMode ? onRemoveDay(day.id) : setIsRemoveDayModalOpen(true)}
+              disabled={!!readOnlyReason}
+            >
+              Remove
+            </Button>
+          </Gated>
         </div>
       </div>
 
@@ -142,6 +156,7 @@ export default function DayColumn({
                   isDraft={!!modifiedStops[stop.id]}
                   isDraftMode={isDraftMode}
                   isAiModified={modifiedStops[stop.id]?.isAiModified}
+                  readOnlyReason={readOnlyReason}
                 />
               ))}
               {provided.placeholder}

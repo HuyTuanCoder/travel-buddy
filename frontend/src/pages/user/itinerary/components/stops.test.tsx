@@ -90,9 +90,9 @@ describe('day and stop cards', () => {
     expect(screen.getByText('1:05 PM → —')).toBeTruthy()
   })
 
-  it('marks user changes as Unsaved and AI changes with a sparkle', () => {
+  it('marks user changes as Draft and AI changes with a sparkle', () => {
     renderDay({ modifiedStops: { a: { isUserModified: true }, b: { isAiModified: true } } })
-    expect(screen.getAllByText('Unsaved')).toHaveLength(1)
+    expect(screen.getAllByText('Draft')).toHaveLength(1)
     expect(screen.getAllByTitle('AI Suggested')).toHaveLength(1)
   })
 
