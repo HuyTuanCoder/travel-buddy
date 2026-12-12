@@ -117,6 +117,20 @@ class AuthenticationFilterTest {
     assertEquals(HttpStatus.OK.value(), response.getStatus());
   }
 
+  // Every /auth path used to skip the token; only login and register still do
+  @ParameterizedTest
+  @ValueSource(strings = {"/auth", "/authx", "/auth/", "/auth/me", "/auth/login/extra", "/auth/register/"})
+  void doFilter_asksAnyOtherAuthPathForAToken(String path) throws ServletException, IOException {
+    MockHttpServletRequest request = new MockHttpServletRequest("POST", path);
+    MockHttpServletResponse response = new MockHttpServletResponse();
+    MockFilterChain chain = new MockFilterChain();
+
+    filter.doFilter(request, response, chain);
+
+    assertEquals(HttpStatus.UNAUTHORIZED.value(), response.getStatus());
+    assertNull(chain.getRequest());
+  }
+
   @ParameterizedTest
   @ValueSource(strings = {"/ai/chat/trip-1/stream", "/api/v1/ai-stream/chat/trip-1/stream"})
   void doFilter_noLongerLeavesTheAiStreamOpen(String streamPath) throws ServletException, IOException {

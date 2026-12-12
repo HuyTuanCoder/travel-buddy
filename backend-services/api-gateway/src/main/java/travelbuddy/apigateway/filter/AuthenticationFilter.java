@@ -16,11 +16,15 @@ import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import jakarta.servlet.http.HttpServletRequestWrapper;
 
 @Component
 public class AuthenticationFilter extends OncePerRequestFilter {
+
+  // The only requests that may arrive without a token: signing in and signing up
+  private static final Set<String> OPEN_DOORS = Set.of("/auth/login", "/auth/register");
 
   // The SSE stream the browser opens for the AI chat of one trip
   private static final String STREAM_PATH = "^/api/v1/ai-stream/chat/[^/]+/stream$";
@@ -37,8 +41,8 @@ public class AuthenticationFilter extends OncePerRequestFilter {
 
     String path = request.getRequestURI();
 
-    // 1. OPEN DOORS: Only Auth traffic goes through without a token
-    if (path.startsWith("/auth")) {
+    // 1. OPEN DOORS: only the exact paths above; any other /auth path needs a token like the rest
+    if (OPEN_DOORS.contains(path)) {
       filterChain.doFilter(request, response);
       return;
     }
