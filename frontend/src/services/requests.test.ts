@@ -3,11 +3,13 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { applyDraftAction } from '@/pages/user/itinerary/utils/draftReducer'
 import { makeTrip } from '@/test/fixtures'
 import { itWithJava, javaDto, javaEnum } from '@/test/javaContract'
+import { COLLABORATION_MODES, SUGGESTION_KINDS, SUGGESTION_STATUSES } from '@/types/suggestionTypes'
 import api from './api'
 import { loginUser, registerUser } from './authService'
 import { chatService } from './chatService'
 import * as itinerary from './itinerary/itineraryService'
 import * as members from './itinerary/memberService'
+import * as suggestions from './itinerary/suggestionService'
 import * as timeline from './itinerary/timelineService'
 
 // Axios hands each request to an "adapter" that does the network call. This one only records it.
@@ -48,6 +50,14 @@ const requests: [string, () => Promise<unknown>, string, string][] = [
   ['reorderStops', () => timeline.reorderStops('d', body), 'put', '/itineraries/days/d/stops/reorder'],
   ['moveStop', () => timeline.moveStop('s', body), 'put', '/itineraries/stops/s/move'],
   ['swapDays', () => timeline.swapDays('t', body), 'put', '/itineraries/t/days/swap'],
+  ['listSuggestions', () => suggestions.listSuggestions('t'), 'get', '/itineraries/t/suggestions'],
+  ['upsertSuggestion', () => suggestions.upsertSuggestion('t', body), 'post', '/itineraries/t/suggestions'],
+  ['sendSuggestions', () => suggestions.sendSuggestions('t'), 'post', '/itineraries/t/suggestions/send'],
+  ['discardUnsentSuggestions', () => suggestions.discardUnsentSuggestions('t'), 'delete', '/itineraries/t/suggestions/unsent'],
+  ['withdrawSuggestion', () => suggestions.withdrawSuggestion('s'), 'post', '/itineraries/suggestions/s/withdraw'],
+  ['deleteSuggestion', () => suggestions.deleteSuggestion('s'), 'delete', '/itineraries/suggestions/s'],
+  ['acceptSuggestion', () => suggestions.acceptSuggestion('s'), 'post', '/itineraries/suggestions/s/accept'],
+  ['rejectSuggestion', () => suggestions.rejectSuggestion('s'), 'post', '/itineraries/suggestions/s/reject'],
   ['sendMessage', () => chatService.sendMessage('t', 'hi'), 'post', '/ai/chat'],
   ['approveDraft', () => chatService.approveDraft('t'), 'post', '/ai/chat/t/approve'],
   ['getChatHistory', () => chatService.getChatHistory('t'), 'get', '/ai/chat/t/history'],
@@ -107,6 +117,18 @@ describe('requests match the Java classes that receive them', () => {
   itWithJava('offers only stop types and roles the server knows', () => {
     expect(javaEnum('StopType')).toEqual(expect.arrayContaining(['ATTRACTION', 'RESTAURANT', 'LODGING', 'TRANSIT']))
     expect(javaEnum('MemberRole')).toEqual(expect.arrayContaining(['OWNER', 'EDITOR', 'VIEWER']))
+  })
+
+  itWithJava('offers the same suggestion kinds, statuses and collaboration modes as the server', () => {
+    expect([...SUGGESTION_KINDS]).toEqual(javaEnum('SuggestionKind'))
+    expect([...SUGGESTION_STATUSES]).toEqual(javaEnum('SuggestionStatus'))
+    expect(COLLABORATION_MODES).toEqual(javaEnum('CollaborationMode'))
+  })
+
+  itWithJava('sends the suggestion request fields the server reads', () => {
+    expect(javaDto('UpsertSuggestionRequest').fields).toEqual(['id', 'kind', 'targetId', 'content'])
+    expect(javaDto('UpsertSuggestionRequest').required).toEqual(['kind', 'content'])
+    expect(javaDto('UpdateItineraryRequest').fields).toContain('collaborationMode')
   })
 
   // The AI's add tool also allows UNKNOWN (ai-agent-fastapi/src/agent/tools/draft.py).
