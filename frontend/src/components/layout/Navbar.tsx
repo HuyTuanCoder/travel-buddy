@@ -1,9 +1,11 @@
 import { Link, useNavigate } from 'react-router-dom'
 import { Plane, LogOut, Settings, User } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
+import { useCurrentUser } from '@/contexts/CurrentUserContext'
 
 export default function Navbar() {
   const { isAuthenticated, user, clearAuth } = useAuth()
+  const { profile } = useCurrentUser()
   const navigate = useNavigate()
 
   const handleSignOut = () => {
@@ -44,7 +46,7 @@ export default function Navbar() {
                 <div className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 border border-slate-200">
                   <User className="h-4 w-4 text-slate-500" />
                 </div>
-                <span className="hidden sm:inline-block">{user?.email}</span>
+                <span className="hidden sm:inline-block">{profile?.displayName ?? user?.email}</span>
               </div>
               
               <div className="h-4 w-[1px] bg-slate-200 hidden sm:block"></div>

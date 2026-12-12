@@ -83,6 +83,7 @@ export default function ItineraryDetailPage() {
     dispatchDraftActions,
     handleDraftDiscard,
     handleDraftSave,
+    currentUserId,
     handleInvite,
     handleRemoveMember,
     handleUpdateMemberRole,
@@ -369,6 +370,7 @@ export default function ItineraryDetailPage() {
                     {members && (
                       <MemberPanel
                         members={members}
+                        currentUserId={currentUserId}
                         onInvite={handleInvite}
                         onRemoveMember={handleRemoveMember}
                         onUpdateRole={handleUpdateMemberRole}

@@ -9,6 +9,7 @@ import { loginUser, registerUser } from './authService'
 import { chatService } from './chatService'
 import * as itinerary from './itinerary/itineraryService'
 import * as members from './itinerary/memberService'
+import { getMyProfile } from './userService'
 import * as suggestions from './itinerary/suggestionService'
 import * as timeline from './itinerary/timelineService'
 
@@ -38,6 +39,8 @@ const requests: [string, () => Promise<unknown>, string, string][] = [
   ['batchUpdateItinerary', () => itinerary.batchUpdateItinerary('t', body), 'post', '/itineraries/t/batch-update'],
   ['getMembers', () => members.getMembers('t'), 'get', '/itineraries/t/members'],
   ['inviteMember', () => members.inviteMember('t', body), 'post', '/itineraries/t/invitations'],
+  ['listPendingInvitations', () => members.listPendingInvitations(), 'get', '/itineraries/invitations/pending'],
+  ['getMyProfile', () => getMyProfile(), 'get', '/users/me'],
   ['respondToInvitation', () => members.respondToInvitation('i', body), 'put', '/itineraries/invitations/i/respond'],
   ['removeMember', () => members.removeMember('t', 'u'), 'delete', '/itineraries/t/members/u'],
   ['updateMemberRole', () => members.updateMemberRole('t', 'u', 'EDITOR'), 'put', '/itineraries/t/members/u/role'],
@@ -129,6 +132,8 @@ describe('requests match the Java classes that receive them', () => {
     expect(javaDto('UpsertSuggestionRequest').fields).toEqual(['id', 'kind', 'targetId', 'content'])
     expect(javaDto('UpsertSuggestionRequest').required).toEqual(['kind', 'content'])
     expect(javaDto('UpdateItineraryRequest').fields).toContain('collaborationMode')
+    // An invitation names the person by exactly one of these
+    expect(javaDto('InviteRequest').fields).toEqual(['inviteeUserId', 'inviteeEmail', 'role'])
   })
 
   // The AI's add tool also allows UNKNOWN (ai-agent-fastapi/src/agent/tools/draft.py).

@@ -22,27 +22,64 @@ describe('member panel', () => {
     renderPanel()
     expect(screen.getByText('owner-1')).toBeTruthy()
     expect(screen.getByText('pending-1')).toBeTruthy()
-    expect(screen.getAllByRole('button', { name: '✕' })).toHaveLength(1)
+    expect(screen.getAllByRole('button', { name: /^Remove / })).toHaveLength(1)
   })
 
-  it('invites with the trimmed id, ignoring a blank one', async () => {
+  it('shows names with the email underneath, falling back to the email and then the id', () => {
+    const members = makeMembers()
+    members.members[0] = { ...members.members[0], displayName: 'Nhu Dinh', email: 'nhu@example.com' }
+    members.members[1] = { ...members.members[1], displayName: null, email: 'alex@example.com' }
+    members.pendingInvitations[0] = { ...members.pendingInvitations[0], displayName: 'Sam', email: 'sam@example.com' }
+    render(<MemberPanel members={members} onInvite={vi.fn()} onRemoveMember={vi.fn()} onUpdateRole={vi.fn()} onTransferOwnership={vi.fn()} />)
+    expect(screen.getByText('Nhu Dinh')).toBeTruthy()
+    expect(screen.getByText('nhu@example.com')).toBeTruthy()
+    expect(screen.getByText('alex@example.com')).toBeTruthy()
+    expect(screen.getByText('Sam')).toBeTruthy()
+    expect(screen.queryByText('owner-1')).toBeNull()
+  })
+
+  it('invites with the trimmed email, ignoring a blank one', async () => {
     const { onInvite, user } = renderPanel()
-    const input = screen.getByPlaceholderText('User ID')
+    const input = screen.getByLabelText('Email of the person to invite')
     await user.type(input, '   ')
     await user.click(screen.getByRole('button', { name: 'Send invite' }))
     expect(onInvite).not.toHaveBeenCalled()
     await user.clear(input)
-    await user.type(input, ' friend ')
+    await user.type(input, ' friend@example.com ')
     await user.click(screen.getByRole('button', { name: 'Send invite' }))
-    expect(onInvite).toHaveBeenCalledWith('friend', 'VIEWER')
+    expect(onInvite).toHaveBeenCalledWith('friend@example.com', 'VIEWER')
+  })
+
+  it('offers your own row Leave trip instead of Remove, even when the owner-only controls are greyed out', async () => {
+    const confirm = vi.fn().mockReturnValue(true)
+    vi.stubGlobal('confirm', confirm)
+    const handlers = { onInvite: vi.fn(), onRemoveMember: vi.fn(), onUpdateRole: vi.fn(), onTransferOwnership: vi.fn() }
+    render(<MemberPanel members={makeMembers()} {...handlers} currentUserId="editor-1" ownerOnlyReason="Only the owner can do this" />)
+    expect(screen.getByText('(you)')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /^Remove / })).toBeNull()
+    const leave = screen.getByRole('button', { name: 'Leave trip' }) as HTMLButtonElement
+    expect(leave.disabled).toBe(false)
+    await userEvent.setup().click(leave)
+    expect(handlers.onRemoveMember).toHaveBeenCalledWith('editor-1')
+  })
+
+  it('does not leave when the confirmation is declined, and the owner never sees Leave trip', async () => {
+    vi.stubGlobal('confirm', vi.fn().mockReturnValue(false))
+    const handlers = { onInvite: vi.fn(), onRemoveMember: vi.fn(), onUpdateRole: vi.fn(), onTransferOwnership: vi.fn() }
+    const { unmount } = render(<MemberPanel members={makeMembers()} {...handlers} currentUserId="editor-1" />)
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Leave trip' }))
+    expect(handlers.onRemoveMember).not.toHaveBeenCalled()
+    unmount()
+    render(<MemberPanel members={makeMembers()} {...handlers} currentUserId="owner-1" />)
+    expect(screen.queryByRole('button', { name: 'Leave trip' })).toBeNull()
   })
 
   it('greys out inviting and managing members for anyone but the owner', async () => {
     const handlers = { onInvite: vi.fn(), onRemoveMember: vi.fn(), onUpdateRole: vi.fn(), onTransferOwnership: vi.fn() }
     render(<MemberPanel members={makeMembers()} {...handlers} ownerOnlyReason="Only the owner can do this" />)
     expect((screen.getByRole('button', { name: 'Send invite' }) as HTMLButtonElement).disabled).toBe(true)
-    expect((screen.getByPlaceholderText('User ID') as HTMLInputElement).disabled).toBe(true)
-    expect((screen.getByRole('button', { name: '✕' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByLabelText('Email of the person to invite') as HTMLInputElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: /^Remove / }) as HTMLButtonElement).disabled).toBe(true)
     expect((screen.getByRole('button', { name: 'Make Owner' }) as HTMLButtonElement).disabled).toBe(true)
     expect(screen.getAllByTitle('Only the owner can do this').length).toBeGreaterThan(2)
   })
@@ -58,7 +95,7 @@ describe('member panel', () => {
     vi.stubGlobal('confirm', confirm)
     const { onRemoveMember, onTransferOwnership, user } = renderPanel()
     const press = async () => {
-      await user.click(screen.getByRole('button', { name: '✕' }))
+      await user.click(screen.getByRole('button', { name: /^Remove / }))
       await user.click(screen.getByRole('button', { name: 'Make Owner' }))
     }
     await press()

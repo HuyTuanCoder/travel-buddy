@@ -5,9 +5,11 @@ import {
   listItineraries,
   deleteItinerary,
 } from '@/services/itinerary/itineraryService'
+import { listPendingInvitations, respondToInvitation } from '@/services/itinerary/memberService'
 import type {
   ItinerarySummaryResponse,
   CreateItineraryRequest,
+  PendingInvitationResponse,
 } from '@/types/itineraryTypes'
 
 // ==================== State shape ====================
@@ -41,6 +43,10 @@ export function useItineraryListLogic() {
   })
   const [isCreating, setIsCreating] = useState(false)
 
+  // --- Invitation inbox ---
+  const [invitations, setInvitations] = useState<PendingInvitationResponse[]>([])
+  const [respondingId, setRespondingId] = useState<string | null>(null)
+
   const navigate = useNavigate()
 
   // --- Fetch all trips on mount ---
@@ -58,9 +64,37 @@ export function useItineraryListLogic() {
     }
   }
 
+  // The inbox is a nicety next to the trips: if it fails to load, the trips still show
+  async function fetchInvitations() {
+    try {
+      const pending = await listPendingInvitations()
+      setInvitations(Array.isArray(pending) ? pending : [])
+    } catch {
+      setInvitations([])
+    }
+  }
+
   useEffect(() => {
     fetchTrips()
+    fetchInvitations()
   }, [])
+
+  // --- Accept or decline an invitation ---
+  const handleRespondToInvitation = async (invitationId: string, action: 'ACCEPTED' | 'DECLINED') => {
+    setRespondingId(invitationId)
+    try {
+      await respondToInvitation(invitationId, { action })
+      // An accepted trip joins the list below; either way the invitation leaves the inbox
+      await Promise.all([fetchInvitations(), action === 'ACCEPTED' ? fetchTrips() : Promise.resolve()])
+    } catch (err: any) {
+      setState((prev) => ({
+        ...prev,
+        error: err?.message ?? 'Could not answer the invitation.',
+      }))
+    } finally {
+      setRespondingId(null)
+    }
+  }
 
   // --- Create a new trip ---
   const updateCreateField = (
@@ -130,6 +164,11 @@ export function useItineraryListLogic() {
     updateCreateField,
     handleCreate,
     isCreating,
+
+    // Invitation inbox
+    invitations,
+    respondingId,
+    handleRespondToInvitation,
 
     // Actions
     handleDelete,

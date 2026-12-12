@@ -18,6 +18,8 @@ interface MemberPanelProps {
   onRemoveMember: (userId: string) => void
   onUpdateRole: (userId: string, role: string) => void
   onTransferOwnership: (userId: string) => void
+  /** The signed-in person's id: their own row says "You" and offers Leave instead of Remove */
+  currentUserId?: string
   /** Set when the person is not the owner: inviting and managing members grey out, with this as the hover reason */
   ownerOnlyReason?: string | null
   collaborationMode?: CollaborationMode
@@ -32,18 +34,27 @@ const roleStyles: Record<string, string> = {
   VIEWER: 'bg-slate-50 text-slate-500 border-slate-200',
 }
 
+/** What to call a person: their name, else their email, else the raw id (user-service unreachable). */
+function labelOf(person: { userId: string; displayName?: string | null; email?: string | null }): string {
+  return person.displayName || person.email || person.userId
+}
+
+function initialsOf(label: string): string {
+  return label.slice(0, 2).toUpperCase()
+}
+
 // ==================== Component ====================
 
-export default function MemberPanel({ members, onInvite, onRemoveMember, onUpdateRole, onTransferOwnership, ownerOnlyReason, collaborationMode, onChangeCollaborationMode }: MemberPanelProps) {
+export default function MemberPanel({ members, onInvite, onRemoveMember, onUpdateRole, onTransferOwnership, currentUserId, ownerOnlyReason, collaborationMode, onChangeCollaborationMode }: MemberPanelProps) {
   // Local state for the invite form — simple enough to live here
-  const [inviteUserId, setInviteUserId] = useState('')
+  const [inviteEmail, setInviteEmail] = useState('')
   const [inviteRole, setInviteRole] = useState<MemberRole>('VIEWER')
 
   const handleInviteSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (!inviteUserId.trim()) return
-    onInvite(inviteUserId.trim(), inviteRole)
-    setInviteUserId('')
+    if (!inviteEmail.trim()) return
+    onInvite(inviteEmail.trim(), inviteRole)
+    setInviteEmail('')
   }
 
   return (
@@ -80,13 +91,18 @@ export default function MemberPanel({ members, onInvite, onRemoveMember, onUpdat
             className="group flex flex-wrap items-center justify-between gap-2"
           >
             <div className="flex items-center gap-2 min-w-0">
-              {/* Avatar placeholder — will integrate with user service later */}
               <div className="h-8 w-8 shrink-0 rounded-full bg-slate-100 flex items-center justify-center text-xs font-semibold text-slate-500">
-                {member.userId.slice(0, 2).toUpperCase()}
+                {initialsOf(labelOf(member))}
               </div>
-              <span className="text-sm text-slate-700 truncate">
-                {member.userId}
-              </span>
+              <div className="min-w-0">
+                <p className="text-sm text-slate-700 truncate">
+                  {labelOf(member)}
+                  {member.userId === currentUserId && <span className="ml-1.5 text-xs text-slate-400">(you)</span>}
+                </p>
+                {member.displayName && member.email && (
+                  <p className="text-xs text-slate-400 truncate">{member.email}</p>
+                )}
+              </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {member.role !== 'OWNER' ? (
@@ -119,7 +135,7 @@ export default function MemberPanel({ members, onInvite, onRemoveMember, onUpdat
                     className="h-6 px-2 text-[10px] opacity-0 group-hover:opacity-100 transition-opacity text-blue-600 hover:text-blue-700 bg-blue-50"
                     disabled={!!ownerOnlyReason}
                     onClick={() => {
-                      if (window.confirm(`Are you sure you want to transfer ownership to ${member.userId}? You will be demoted to an EDITOR.`)) {
+                      if (window.confirm(`Are you sure you want to transfer ownership to ${labelOf(member)}? You will be demoted to an EDITOR.`)) {
                         onTransferOwnership(member.userId)
                       }
                     }}
@@ -129,15 +145,32 @@ export default function MemberPanel({ members, onInvite, onRemoveMember, onUpdat
                 </Gated>
               )}
 
-              {member.role !== 'OWNER' && (
+              {/* Your own row: anyone but the owner may leave, whatever the trip's mode */}
+              {member.role !== 'OWNER' && member.userId === currentUserId && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-6 px-2 text-[10px] text-red-500 hover:text-red-600 hover:bg-red-50"
+                  onClick={() => {
+                    if (window.confirm('Leave this trip? You will lose access until the owner invites you again.')) {
+                      onRemoveMember(member.userId)
+                    }
+                  }}
+                >
+                  Leave trip
+                </Button>
+              )}
+
+              {member.role !== 'OWNER' && member.userId !== currentUserId && (
                 <Gated reason={ownerOnlyReason}>
                   <Button
                     variant="ghost"
                     size="icon"
+                    aria-label={`Remove ${labelOf(member)}`}
                     className="h-6 w-6 opacity-0 group-hover:opacity-100 transition-opacity text-red-400 hover:text-red-600"
                     disabled={!!ownerOnlyReason}
                     onClick={() => {
-                      if (window.confirm(`Remove ${member.userId} from the itinerary?`)) {
+                      if (window.confirm(`Remove ${labelOf(member)} from the itinerary?`)) {
                         onRemoveMember(member.userId)
                       }
                     }}
@@ -165,7 +198,7 @@ export default function MemberPanel({ members, onInvite, onRemoveMember, onUpdat
                 className="flex items-center justify-between gap-2"
               >
                 <span className="text-sm text-slate-500 italic truncate">
-                  {invite.userId}
+                  {labelOf(invite)}
                 </span>
                 <Badge
                   variant="outline"
@@ -187,9 +220,11 @@ export default function MemberPanel({ members, onInvite, onRemoveMember, onUpdat
         </p>
         <Gated reason={ownerOnlyReason} className="block space-y-3">
           <Input
-            placeholder="User ID"
-            value={inviteUserId}
-            onChange={(e) => setInviteUserId(e.target.value)}
+            type="email"
+            aria-label="Email of the person to invite"
+            placeholder="friend@example.com"
+            value={inviteEmail}
+            onChange={(e) => setInviteEmail(e.target.value)}
             disabled={!!ownerOnlyReason}
             required
           />

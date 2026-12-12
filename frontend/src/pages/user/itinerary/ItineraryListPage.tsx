@@ -3,6 +3,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { useItineraryListLogic } from './hooks/useItineraryListLogic'
 import TripCard from './components/TripCard'
 import CreateTripDialog from './components/CreateTripDialog'
+import InvitationInbox from './components/InvitationInbox'
 
 // ==================== Page ====================
 
@@ -18,6 +19,9 @@ export default function ItineraryListPage() {
     handleCreate,
     isCreating,
     handleDelete,
+    invitations,
+    respondingId,
+    handleRespondToInvitation,
   } = useItineraryListLogic()
 
   return (
@@ -47,6 +51,13 @@ export default function ItineraryListPage() {
             {error}
           </div>
         )}
+
+        {/* --- Trips other people invited this person to --- */}
+        <InvitationInbox
+          invitations={invitations}
+          respondingId={respondingId}
+          onRespond={handleRespondToInvitation}
+        />
 
         {/* --- Loading skeletons --- */}
         {isLoading && (

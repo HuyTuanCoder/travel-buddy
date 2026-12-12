@@ -74,6 +74,9 @@ export interface ItineraryMemberResponse {
   userId: string
   role: MemberRole
   joinedAt: string
+  /** From user-service; null when it could not be reached or the person has no profile yet */
+  displayName?: string | null
+  email?: string | null
 }
 
 export interface ItineraryDetailResponse {
@@ -93,8 +96,10 @@ export interface ItineraryDetailResponse {
 
 // ==================== Group & Invitations ====================
 
+/** Exactly one of inviteeEmail and inviteeUserId is sent */
 export interface InviteRequest {
-  inviteeUserId: string
+  inviteeEmail?: string
+  inviteeUserId?: string
   role: MemberRole
 }
 
@@ -108,6 +113,19 @@ export interface InvitationResponse {
   userId: string
   role: MemberRole
   invitedAt: string
+  displayName?: string | null
+  email?: string | null
+}
+
+/** One row of the signed-in person's invitation inbox */
+export interface PendingInvitationResponse {
+  id: string
+  itineraryId: string
+  itineraryTitle: string
+  role: MemberRole
+  invitedAt: string
+  inviterId: string
+  inviterName?: string | null
 }
 
 export interface MemberListResponse {
