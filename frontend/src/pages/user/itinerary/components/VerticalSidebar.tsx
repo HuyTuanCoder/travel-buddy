@@ -1,7 +1,8 @@
 import type { LucideIcon } from 'lucide-react'
 
 interface VerticalSidebarProps {
-  tabs: { id: string; icon: LucideIcon; label: string; onClick: () => void; isActive?: boolean }[]
+  /** badge: a small count on the icon, such as suggestions waiting */
+  tabs: { id: string; icon: LucideIcon; label: string; onClick: () => void; isActive?: boolean; badge?: number }[]
 }
 
 export default function VerticalSidebar({ tabs }: VerticalSidebarProps) {
@@ -12,7 +13,7 @@ export default function VerticalSidebar({ tabs }: VerticalSidebarProps) {
       {tabs.map(tab => (
         <div 
           key={tab.id}
-          className={`w-10 h-10 flex items-center justify-center rounded-xl cursor-pointer transition-colors ${
+          className={`relative w-10 h-10 flex items-center justify-center rounded-xl cursor-pointer transition-colors ${
             tab.isActive 
               ? 'bg-blue-50 text-blue-600' 
               : 'text-slate-500 hover:bg-slate-100 hover:text-slate-700'
@@ -21,6 +22,11 @@ export default function VerticalSidebar({ tabs }: VerticalSidebarProps) {
           title={tab.label}
         >
           <tab.icon size={20} />
+          {!!tab.badge && (
+            <span className="absolute -top-1 -right-1 min-w-4 h-4 px-1 rounded-full bg-violet-600 text-[9px] font-semibold text-white flex items-center justify-center">
+              {tab.badge}
+            </span>
+          )}
         </div>
       ))}
     </div>

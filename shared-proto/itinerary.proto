@@ -24,6 +24,10 @@ service ItineraryGrpcService {
   // PERMISSION_DENIED if not a member (also returned for unknown trips so ids cannot be enumerated),
   // INVALID_ARGUMENT if trip_id is not a UUID.
   rpc VerifyTripMembership (VerifyTripMembershipGrpcRequest) returns (EmptyGrpcResponse);
+
+  // Authorization probe for the AI chat: succeeds only if user_id is an OWNER or EDITOR of trip_id.
+  // PERMISSION_DENIED for viewers and non-members, INVALID_ARGUMENT if trip_id is not a UUID.
+  rpc VerifyAiAccess (VerifyTripMembershipGrpcRequest) returns (EmptyGrpcResponse);
 }
 
 enum StopTypeGrpc {

@@ -65,9 +65,7 @@ class AuthenticationFilterTest {
   @ParameterizedTest
   @ValueSource(strings = {
       "/auth/login",
-      "/auth/register",
-      "/ai/chat/trip-1/stream",
-      "/api/v1/ai-stream/chat/trip-1/stream"
+      "/auth/register"
   })
   void doFilter_allowsOpenDoorsWithoutAuthorizationHeader(String openPath)
       throws ServletException, IOException {
@@ -79,6 +77,53 @@ class AuthenticationFilterTest {
 
     assertNotNull(chain.getRequest());
     assertEquals(HttpStatus.OK.value(), response.getStatus());
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"/ai/chat/trip-1/stream", "/api/v1/ai-stream/chat/trip-1/stream"})
+  void doFilter_noLongerLeavesTheAiStreamOpen(String streamPath) throws ServletException, IOException {
+    MockHttpServletRequest request = new MockHttpServletRequest("GET", streamPath);
+    MockHttpServletResponse response = new MockHttpServletResponse();
+    MockFilterChain chain = new MockFilterChain();
+
+    filter.doFilter(request, response, chain);
+
+    assertEquals(HttpStatus.UNAUTHORIZED.value(), response.getStatus());
+    assertNull(chain.getRequest());
+  }
+
+  @Test
+  void doFilter_acceptsTheTokenAsAQueryParameterOnTheBrowserStreamPathOnly()
+      throws ServletException, IOException {
+    String token = validToken("stream-user", 60_000L);
+
+    MockHttpServletRequest stream = new MockHttpServletRequest("GET", "/api/v1/ai-stream/chat/trip-1/stream");
+    stream.setParameter("token", token);
+    MockFilterChain streamChain = new MockFilterChain();
+    filter.doFilter(stream, new MockHttpServletResponse(), streamChain);
+    assertEquals("stream-user", ((HttpServletRequest) streamChain.getRequest()).getHeader("X-User-Id"));
+
+    // Anywhere else a token in the URL is not a credential
+    MockHttpServletRequest other = new MockHttpServletRequest("GET", "/itineraries");
+    other.setParameter("token", token);
+    MockHttpServletResponse otherResponse = new MockHttpServletResponse();
+    MockFilterChain otherChain = new MockFilterChain();
+    filter.doFilter(other, otherResponse, otherChain);
+    assertEquals(HttpStatus.UNAUTHORIZED.value(), otherResponse.getStatus());
+    assertNull(otherChain.getRequest());
+  }
+
+  @Test
+  void doFilter_rejectsAnInvalidQueryTokenOnTheStreamPath() throws ServletException, IOException {
+    MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/v1/ai-stream/chat/trip-1/stream");
+    request.setParameter("token", "not-a-jwt");
+    MockHttpServletResponse response = new MockHttpServletResponse();
+    MockFilterChain chain = new MockFilterChain();
+
+    filter.doFilter(request, response, chain);
+
+    assertEquals(HttpStatus.UNAUTHORIZED.value(), response.getStatus());
+    assertNull(chain.getRequest());
   }
 
   @ParameterizedTest

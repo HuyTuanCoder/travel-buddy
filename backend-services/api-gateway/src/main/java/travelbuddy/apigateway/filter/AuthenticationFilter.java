@@ -22,6 +22,9 @@ import jakarta.servlet.http.HttpServletRequestWrapper;
 @Component
 public class AuthenticationFilter extends OncePerRequestFilter {
 
+  // The SSE stream the browser opens for the AI chat of one trip
+  private static final String STREAM_PATH = "^/api/v1/ai-stream/chat/[^/]+/stream$";
+
   private final JwtUtil jwtUtil;
 
   public AuthenticationFilter(JwtUtil jwtUtil) {
@@ -34,21 +37,24 @@ public class AuthenticationFilter extends OncePerRequestFilter {
 
     String path = request.getRequestURI();
 
-    // 1. OPEN DOORS: Let Auth traffic through without a token
-    if (path.startsWith("/auth") || path.matches("^/ai/chat/.*/stream$") || path.matches("^/api/v1/ai-stream/chat/.*/stream$")) {
+    // 1. OPEN DOORS: Only Auth traffic goes through without a token
+    if (path.startsWith("/auth")) {
       filterChain.doFilter(request, response);
       return;
     }
 
-    // 2. CHECK HEADER: Make sure they actually sent an Authorization header
-    String authHeader = request.getHeader(HttpHeaders.AUTHORIZATION);
-    if (authHeader == null || !authHeader.startsWith("Bearer ")) {
+    // 2. FIND THE TOKEN: normally the Authorization header. The AI chat stream is read by the browser's
+    // EventSource, which cannot set headers, so that one path may carry the token as ?token= instead.
+    String token = bearerToken(request);
+    if (token == null && path.matches(STREAM_PATH)) {
+      token = request.getParameter("token");
+    }
+    if (token == null || token.isBlank()) {
       response.sendError(HttpStatus.UNAUTHORIZED.value(), "Missing or invalid Authorization header");
       return;
     }
 
-    // 3. VALIDATE: Chop off "Bearer " and check the math
-    String token = authHeader.substring(7);
+    // 3. VALIDATE: check the signature and expiry
     String userId = null;
     try {
       jwtUtil.validateToken(token);
@@ -64,6 +70,15 @@ public class AuthenticationFilter extends OncePerRequestFilter {
     mutableRequest.putHeader("X-User-Id", userId);
     
     filterChain.doFilter(mutableRequest, response);
+  }
+
+  // The token from "Authorization: Bearer <token>", or null if the header is missing or not a Bearer one
+  private static String bearerToken(HttpServletRequest request) {
+    String authHeader = request.getHeader(HttpHeaders.AUTHORIZATION);
+    if (authHeader == null || !authHeader.startsWith("Bearer ")) {
+      return null;
+    }
+    return authHeader.substring(7);
   }
 
   private static class MutableHttpServletRequest extends HttpServletRequestWrapper {

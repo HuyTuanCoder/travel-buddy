@@ -35,6 +35,7 @@ public class ItineraryMapper {
     response.setTitle(itinerary.getTitle());
     response.setStatus(itinerary.getStatus());
     response.setTimezone(itinerary.getTimezone());
+    response.setCollaborationMode(itinerary.getCollaborationMode());
     response.setCreatedAt(itinerary.getCreatedAt());
     response.setUpdatedAt(itinerary.getUpdatedAt());
     return response;
@@ -49,6 +50,7 @@ public class ItineraryMapper {
     response.setTitle(itinerary.getTitle());
     response.setStatus(itinerary.getStatus());
     response.setTimezone(itinerary.getTimezone());
+    response.setCollaborationMode(itinerary.getCollaborationMode());
     response.setRole(membership.getRole());
     response.setCreatedAt(itinerary.getCreatedAt());
     return response;
@@ -67,6 +69,7 @@ public class ItineraryMapper {
     response.setTitle(itinerary.getTitle());
     response.setStatus(itinerary.getStatus());
     response.setTimezone(itinerary.getTimezone());
+    response.setCollaborationMode(itinerary.getCollaborationMode());
     response.setCreatedAt(itinerary.getCreatedAt());
     response.setUpdatedAt(itinerary.getUpdatedAt());
 

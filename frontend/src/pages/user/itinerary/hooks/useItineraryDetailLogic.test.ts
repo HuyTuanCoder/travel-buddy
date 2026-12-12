@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import api from '@/services/api'
 import { apiError, serveTrip } from '@/test/apiMock'
 import { makeMembers, makeTrip } from '@/test/fixtures'
+import type { SuggestionResponse } from '@/types/suggestionTypes'
 import { itWithJava, javaDto } from '@/test/javaContract'
 import { useItineraryDetailLogic } from './useItineraryDetailLogic'
 
@@ -349,7 +350,9 @@ describe('with Draft Mode on, nothing is sent until Save', () => {
     const hook = await load()
     addAiStop(hook)
     mock.get.mockImplementation((url: string) =>
-      Promise.resolve({ data: url.endsWith('/members') ? makeMembers() : { ...makeTrip(), title: 'Kyoto' } }))
+      Promise.resolve({
+        data: url.endsWith('/members') ? makeMembers() : url.endsWith('/suggestions') ? [] : { ...makeTrip(), title: 'Kyoto' },
+      }))
     await act(() => hook.current.handleUpdateItinerary({ title: 'Kyoto' }))
     expect(hook.current.draftItinerary!.title).toBe('Kyoto')
     expect(draftDays(hook)[1].stops).toHaveLength(1)
@@ -405,5 +408,254 @@ describe('members', () => {
       await act(action)
       expect(hook.current.error).toBe('Owner only')
     }
+  })
+})
+
+// ==================== Suggesting ====================
+
+/** A saved suggestion as the server returns it. */
+const savedSuggestion = (id: string, extra: Partial<SuggestionResponse>): SuggestionResponse => ({
+  id,
+  itineraryId: 'trip-1',
+  authorId: 'me',
+  mine: true,
+  kind: 'STOP_CHANGE',
+  targetId: 'a',
+  status: 'UNSENT',
+  content: { edit: { userNotes: 'Saved note' } },
+  sentContent: null,
+  hasUnsentChanges: false,
+  createdAt: '2026-12-11T10:00:00Z',
+  updatedAt: '2026-12-11T10:00:00Z',
+  sentAt: null,
+  resolvedAt: null,
+  resolvedBy: null,
+  ...extra,
+})
+
+/** The server as the suggesting calls see it: each saved suggestion gets an id and is echoed back. */
+function serveSuggesting(trip = makeTrip({ role: 'EDITOR', collaborationMode: 'REVIEW' }), existing: SuggestionResponse[] = []) {
+  let counter = 0
+  serveTrip(api, trip, makeMembers(), existing)
+  mock.post.mockImplementation((url: string, body?: any) => {
+    if (url.endsWith('/suggestions') && body?.kind) {
+      return Promise.resolve({
+        data: savedSuggestion(body.id ?? `new-${++counter}`, { kind: body.kind, targetId: body.targetId ?? null, content: body.content }),
+      })
+    }
+    return Promise.resolve({ data: url.endsWith('/suggestions/send') ? [] : trip })
+  })
+}
+const upserts = () => mock.post.mock.calls.filter(([url, body]) => url.endsWith('/suggestions') && body?.kind).map(([, body]) => body)
+const waitForSave = () => waitFor(() => expect(upserts().length).toBeGreaterThan(0))
+
+describe('while the owner reviews changes, an editor can only suggest', () => {
+  it('starts on Suggesting with the trip as it is', async () => {
+    serveSuggesting()
+    const hook = await load()
+    expect(hook.current.isSuggesting).toBe(true)
+    expect(hook.current.editMode).toBe('SUGGESTING')
+    expect(hook.current.isDraftMode).toBe(false)
+    expect(hook.current.draftItinerary).toEqual(makeTrip({ role: 'EDITOR', collaborationMode: 'REVIEW' }))
+  })
+
+  it('saves an AI change as an unsent suggestion, and never writes to the trip', async () => {
+    serveSuggesting()
+    const hook = await load()
+    addAiStop(hook)
+    expect(stopIds(hook, 1)).toHaveLength(1) // shown at once, in place
+    expect(hook.current.isDraftMode).toBe(false) // it is not a Draft
+    await waitForSave()
+    expect(upserts()).toEqual([
+      {
+        id: undefined,
+        kind: 'NEW_STOP',
+        targetId: 'day-2',
+        content: { googlePlaceId: 'place-ai', stopType: 'ATTRACTION', placeName: 'AI stop' },
+      },
+    ])
+    expect(mock.post.mock.calls.every(([url]) => url.endsWith('/suggestions'))).toBe(true)
+    expect(mock.put).not.toHaveBeenCalled()
+    await waitFor(() => expect(hook.current.saveStatus).toBe('saved'))
+    expect(hook.current.unsentCount).toBe(1)
+  })
+
+  it('saves an edit once, and updates that suggestion when the stop is edited again', async () => {
+    serveSuggesting()
+    const hook = await load()
+    act(() => hook.current.dispatchDraftActions([{ action: 'update', id: 'a', day_number: 1, userNotes: 'one' }]))
+    await waitFor(() => expect(upserts()).toHaveLength(1))
+    await waitFor(() => expect(hook.current.saveStatus).toBe('saved'))
+    act(() => hook.current.dispatchDraftActions([{ action: 'update', id: 'a', day_number: 1, userNotes: 'two' }]))
+    await waitFor(() => expect(upserts()).toHaveLength(2))
+    expect(upserts()[1].id).toBe('new-1')
+    expect(upserts()[1].content).toEqual({ edit: { userNotes: 'two' } })
+  })
+
+  it('does not save a new stop twice when something else changes later', async () => {
+    serveSuggesting()
+    const hook = await load()
+    addAiStop(hook)
+    await waitForSave()
+    await waitFor(() => expect(hook.current.saveStatus).toBe('saved'))
+    act(() => hook.current.dispatchDraftActions([{ action: 'update', id: 'a', day_number: 1, userNotes: 'x' }]))
+    await waitFor(() => expect(upserts()).toHaveLength(2))
+    expect(upserts().filter((body) => body.kind === 'NEW_STOP')).toHaveLength(1)
+  })
+
+  it('deletes the suggestion when the change is undone', async () => {
+    serveSuggesting()
+    const hook = await load()
+    act(() => hook.current.dispatchDraftActions([{ action: 'remove', id: 'b', day_number: 1 }]))
+    await waitForSave()
+    await waitFor(() => expect(hook.current.saveStatus).toBe('saved'))
+    act(() => hook.current.dispatchDraftActions([{ action: 'restore_stop', id: 'b', day_number: 1 }]))
+    await waitFor(() => expect(mock.delete).toHaveBeenCalledWith('/itineraries/suggestions/new-1'))
+  })
+
+  it('withdraws a sent suggestion before deleting it', async () => {
+    const sent = savedSuggestion('s-1', { targetId: 'b', content: { remove: true }, status: 'PENDING', sentContent: { remove: true } })
+    serveSuggesting(undefined, [sent])
+    const hook = await load()
+    expect(draftDays(hook)[0].stops.find((stop) => stop.id === 'b')!.isDraftDeleted).toBe(true)
+    act(() => hook.current.dispatchDraftActions([{ action: 'restore_stop', id: 'b', day_number: 1 }]))
+    await waitFor(() => expect(mock.delete).toHaveBeenCalledWith('/itineraries/suggestions/s-1'))
+    expect(mock.post.mock.calls.map(([url]) => url)).toContain('/itineraries/suggestions/s-1/withdraw')
+  })
+
+  it('shows suggestions saved earlier on the board, without saving them again', async () => {
+    serveSuggesting(undefined, [savedSuggestion('s-1', {})])
+    const hook = await load()
+    expect(draftDays(hook)[0].stops[0].userNotes).toBe('Saved note')
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    expect(upserts()).toEqual([])
+    expect(hook.current.unsentCount).toBe(1)
+  })
+
+  it('removes a day as a suggestion, keeping it on the board to restore', async () => {
+    serveSuggesting()
+    const hook = await load()
+    await act(() => hook.current.handleRemoveDay('day-2'))
+    expect(draftDays(hook)[1].isDraftDeleted).toBe(true)
+    await waitFor(() => expect(upserts()).toEqual([{ id: undefined, kind: 'DAY_REMOVE', targetId: 'day-2', content: { remove: true } }]))
+  })
+
+  it('saves a drag as a move suggestion', async () => {
+    serveSuggesting()
+    const hook = await load()
+    act(() => hook.current.handleOptimisticDragDrop('a', 'day-1', 'day-2', 0, 0))
+    await waitFor(() => expect(upserts()).toHaveLength(1))
+    expect(upserts()[0]).toMatchObject({ kind: 'STOP_CHANGE', targetId: 'a', content: { move: { dayId: 'day-2', position: 1 } } })
+    expect(mock.put).not.toHaveBeenCalled()
+  })
+
+  it('sends, then shows what the server now holds', async () => {
+    serveSuggesting()
+    const hook = await load()
+    addAiStop(hook)
+    await act(() => hook.current.handleSendSuggestions())
+    expect(mock.post.mock.calls.map(([url]) => url)).toContain('/itineraries/trip-1/suggestions/send')
+    expect(mock.post.mock.calls.map(([url]) => url).indexOf('/itineraries/trip-1/suggestions/send'))
+      .toBeGreaterThan(mock.post.mock.calls.findIndex(([url, body]) => url.endsWith('/suggestions') && body?.kind))
+  })
+
+  it('discards all, and goes back to the trip as it is', async () => {
+    serveSuggesting()
+    const hook = await load()
+    addAiStop(hook)
+    await act(() => hook.current.handleDiscardSuggestions())
+    expect(mock.delete).toHaveBeenCalledWith('/itineraries/trip-1/suggestions/unsent')
+    expect(stopIds(hook, 1)).toHaveLength(0)
+  })
+
+  it('reports a failed save and keeps the change on the board', async () => {
+    serveSuggesting()
+    const hook = await load()
+    mock.post.mockRejectedValue(apiError('Stop not found in this trip'))
+    addAiStop(hook)
+    await waitFor(() => expect(hook.current.saveStatus).toBe('error'))
+    expect(hook.current.error).toBe('Stop not found in this trip')
+    expect(stopIds(hook, 1)).toHaveLength(1)
+  })
+
+  it('does not open Draft Mode', async () => {
+    serveSuggesting()
+    const hook = await load()
+    act(() => hook.current.toggleDraftMode())
+    expect(hook.current.isDraftMode).toBe(false)
+  })
+})
+
+describe('an owner chooses between Editing and Suggesting', () => {
+  it('starts on Editing, and remembers the choice for this trip', async () => {
+    serveSuggesting(makeTrip())
+    const hook = await load()
+    expect(hook.current.isSuggesting).toBe(false)
+    await act(() => hook.current.handleSetEditMode('SUGGESTING'))
+    expect(hook.current.isSuggesting).toBe(true)
+    expect(localStorage.getItem('travel-buddy:edit-mode:trip-1')).toBe('SUGGESTING')
+
+    const again = await load()
+    expect(again.current.isSuggesting).toBe(true)
+  })
+
+  it('suggests instead of writing while Suggesting, and writes again after switching back', async () => {
+    serveSuggesting(makeTrip())
+    const hook = await load()
+    await act(() => hook.current.handleSetEditMode('SUGGESTING'))
+    await act(() => hook.current.handleUpdateStop('a', { userNotes: 'x' }))
+    await act(() => hook.current.handleSetEditMode('EDITING'))
+    expect(hook.current.isSuggesting).toBe(false)
+    expect(hook.current.draftItinerary).toEqual(makeTrip())
+  })
+
+  it('saves pending suggestions before going back to Editing, and counts them', async () => {
+    serveSuggesting(makeTrip())
+    const hook = await load()
+    await act(() => hook.current.handleSetEditMode('SUGGESTING'))
+    addAiStop(hook)
+    await act(() => hook.current.handleSetEditMode('EDITING'))
+    expect(upserts()).toHaveLength(1)
+    expect(hook.current.myOpenSuggestionCount).toBe(1)
+    expect(stopIds(hook, 1)).toHaveLength(0)
+  })
+
+  it('cannot switch to Suggesting while the Draft has changes', async () => {
+    serveSuggesting(makeTrip())
+    const hook = await load()
+    addAiStop(hook)
+    await act(() => hook.current.handleSetEditMode('SUGGESTING'))
+    expect(hook.current.isSuggesting).toBe(false)
+    expect(hook.current.isDraftMode).toBe(true)
+  })
+
+  it('moves the Draft into unsent suggestions with Suggest instead, leaving the trip alone', async () => {
+    serveSuggesting(makeTrip())
+    const hook = await load()
+    addAiStop(hook)
+    await act(() => hook.current.handleSuggestInstead())
+    expect(hook.current.isSuggesting).toBe(true)
+    expect(hook.current.isDraftMode).toBe(false)
+    expect(upserts()).toHaveLength(1)
+    expect(upserts()[0]).toMatchObject({ kind: 'NEW_STOP', targetId: 'day-2' })
+    expect(stopIds(hook, 1)).toHaveLength(1)
+    expect(hook.current.itinerary!.days[1].stops).toHaveLength(0)
+    expect(mock.post.mock.calls.some(([url]) => url.endsWith('/batch-update'))).toBe(false)
+  })
+
+  it('keeps my earlier suggestions when the Draft is suggested', async () => {
+    serveSuggesting(makeTrip(), [savedSuggestion('s-1', {})])
+    const hook = await load()
+    addAiStop(hook)
+    await act(() => hook.current.handleSuggestInstead())
+    expect(mock.delete).not.toHaveBeenCalled()
+    expect(draftDays(hook)[0].stops[0].userNotes).toBe('Saved note')
+  })
+
+  it('never offers Suggesting to a viewer', async () => {
+    serveSuggesting(makeTrip({ role: 'VIEWER' }))
+    const hook = await load()
+    await act(() => hook.current.handleSetEditMode('SUGGESTING'))
+    expect(hook.current.isSuggesting).toBe(false)
   })
 })

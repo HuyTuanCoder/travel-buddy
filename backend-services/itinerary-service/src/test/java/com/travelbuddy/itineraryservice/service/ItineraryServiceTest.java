@@ -20,6 +20,7 @@ import com.travelbuddy.itineraryservice.repository.ItineraryDayRepository;
 import com.travelbuddy.itineraryservice.repository.ItineraryInvitationRepository;
 import com.travelbuddy.itineraryservice.repository.ItineraryMemberRepository;
 import com.travelbuddy.itineraryservice.repository.ItineraryRepository;
+import com.travelbuddy.itineraryservice.repository.SuggestionRepository;
 import com.travelbuddy.itineraryservice.repository.TripStopRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -55,6 +56,7 @@ class ItineraryServiceTest {
   @Mock private ItineraryRepository itineraryRepository;
   @Mock private ItineraryMemberRepository memberRepository;
   @Mock private ItineraryInvitationRepository invitationRepository;
+  @Mock private SuggestionRepository suggestionRepository;
   @Mock private ItineraryDayRepository dayRepository;
   @Mock private TripStopRepository stopRepository;
   @Mock private AccessGuard accessGuard;
@@ -67,7 +69,7 @@ class ItineraryServiceTest {
   @BeforeEach
   void setUp() {
     itineraryService = new ItineraryService(
-        itineraryRepository, memberRepository, invitationRepository,
+        itineraryRepository, memberRepository, invitationRepository, suggestionRepository,
         dayRepository, stopRepository, new ItineraryMapper(), accessGuard, locationGrpcClient);
 
     tripA = new Itinerary();

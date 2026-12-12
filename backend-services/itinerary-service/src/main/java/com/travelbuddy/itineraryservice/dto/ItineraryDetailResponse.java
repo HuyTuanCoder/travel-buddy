@@ -1,6 +1,8 @@
 package com.travelbuddy.itineraryservice.dto;
 
+import com.travelbuddy.itineraryservice.model.CollaborationMode;
 import com.travelbuddy.itineraryservice.model.ItineraryStatus;
+import com.travelbuddy.itineraryservice.model.MemberRole;
 
 import java.time.Instant;
 import java.util.List;
@@ -17,6 +19,9 @@ public class ItineraryDetailResponse {
   private String title;
   private ItineraryStatus status;
   private String timezone;
+  private CollaborationMode collaborationMode;
+  // The caller's own role on this trip, so the UI can grey out what they cannot do
+  private MemberRole role;
   private Instant createdAt;
   private Instant updatedAt;
   private List<ItineraryMemberResponse> members;
@@ -36,6 +41,10 @@ public class ItineraryDetailResponse {
   public ItineraryStatus getStatus() { return status; }
   public void setStatus(ItineraryStatus status) { this.status = status; }
 
+  public CollaborationMode getCollaborationMode() { return collaborationMode; }
+  public void setCollaborationMode(CollaborationMode collaborationMode) { this.collaborationMode = collaborationMode; }
+  public MemberRole getRole() { return role; }
+  public void setRole(MemberRole role) { this.role = role; }
   public String getTimezone() { return timezone; }
   public void setTimezone(String timezone) { this.timezone = timezone; }
 

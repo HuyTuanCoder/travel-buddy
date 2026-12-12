@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { Droppable } from '@hello-pangea/dnd'
 import { RefreshCcw, GripVertical } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
@@ -7,6 +7,9 @@ import { Separator } from '@/components/ui/separator'
 import StopCard from './StopCard'
 import AddStopForm from './AddStopForm'
 import DestructiveConfirmModal from './DestructiveConfirmModal'
+import Gated from './Gated'
+import { SuggestionCount, SuggestionRow, SuggestionTray, type ReviewContext } from './SuggestionTray'
+import type { BoardMarks } from '../utils/suggestionBoard'
 import type {
   ItineraryDayResponse,
   AddStopRequest,
@@ -29,6 +32,12 @@ interface DayColumnProps {
   onRestoreStop?: (stopId: string) => void
   onHardRemoveStop?: (stopId: string) => void
   dragHandleProps?: any
+  /** Set when the person cannot change the trip: the controls grey out and show this on hover */
+  readOnlyReason?: string | null
+  /** What I am suggesting on this board, so the cards and the header can show it in purple */
+  marks?: BoardMarks
+  /** Other people's sent suggestions, and what is needed to decide on them */
+  review?: ReviewContext
 }
 
 // ==================== Component ====================
@@ -47,6 +56,9 @@ export default function DayColumn({
   onRestoreStop,
   onHardRemoveStop,
   dragHandleProps,
+  readOnlyReason,
+  marks,
+  review,
 }: DayColumnProps) {
   const [isRemoveDayModalOpen, setIsRemoveDayModalOpen] = useState(false)
   // Format scheduled date if it exists
@@ -81,7 +93,11 @@ export default function DayColumn({
       {/* --- Day header --- */}
       <div className={`flex items-center justify-between mb-4 ${day.isDraftDeleted ? 'pointer-events-none' : ''}`}>
         <div className="flex items-center gap-3">
-          <div {...dragHandleProps} className="cursor-grab active:cursor-grabbing text-slate-300 hover:text-slate-500">
+          <div
+            {...dragHandleProps}
+            title={readOnlyReason ?? undefined}
+            className={readOnlyReason ? 'cursor-not-allowed text-slate-200' : 'cursor-grab active:cursor-grabbing text-slate-300 hover:text-slate-500'}
+          >
             <GripVertical size={18} />
           </div>
           <Badge variant="outline" className="bg-slate-50 text-slate-700 border-slate-200 font-semibold">
@@ -90,30 +106,54 @@ export default function DayColumn({
           {formattedDate && (
             <span className="text-sm text-slate-500">{formattedDate}</span>
           )}
+          {(marks?.newDays.has(day.id) || marks?.changedDays.has(day.id)) && !day.isDraftDeleted && (
+            <Badge variant="secondary" className="text-[9px] h-4 bg-violet-100 text-violet-700">
+              {marks.newDays.has(day.id) ? 'Suggested day' : 'Suggestion'}
+            </Badge>
+          )}
         </div>
 
         {/* Day actions */}
         <div className="flex items-center gap-1">
-          <Button
-            variant="ghost"
-            size="sm"
-            className="text-xs text-slate-500 hover:text-slate-700"
-            onClick={onToggleAddStop}
-          >
-            + Stop
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="text-xs text-red-400 hover:text-red-600"
-            onClick={() => isDraftMode ? onRemoveDay(day.id) : setIsRemoveDayModalOpen(true)}
-          >
-            Remove
-          </Button>
+          {review && review.waiting.onDay(day.id).length > 0 && (
+            <SuggestionCount
+              count={review.waiting.onDay(day.id).length}
+              open={review.openTray === `day:${day.id}`}
+              onClick={() => review.onToggleTray(`day:${day.id}`)}
+            />
+          )}
+          <Gated reason={readOnlyReason}>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="text-xs text-slate-500 hover:text-slate-700"
+              onClick={onToggleAddStop}
+              disabled={!!readOnlyReason}
+            >
+              + Stop
+            </Button>
+          </Gated>
+          <Gated reason={readOnlyReason}>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="text-xs text-red-400 hover:text-red-600"
+              onClick={() => isDraftMode ? onRemoveDay(day.id) : setIsRemoveDayModalOpen(true)}
+              disabled={!!readOnlyReason}
+            >
+              Remove
+            </Button>
+          </Gated>
         </div>
       </div>
 
       <Separator className="mb-4" />
+
+      {review?.openTray === `day:${day.id}` && (
+        <div className="mb-3">
+          <SuggestionTray suggestions={review.waiting.onDay(day.id)} review={review} />
+        </div>
+      )}
 
       {/* --- Stops list --- */}
       <div className="flex-1 overflow-y-auto custom-scrollbar pr-2 -mr-2">
@@ -131,8 +171,8 @@ export default function DayColumn({
                 </p>
               )}
               {day.stops.map((stop, index) => (
+                <Fragment key={stop.id}>
                 <StopCard
-                  key={stop.id}
                   stop={stop}
                   index={index}
                   onUpdate={onUpdateStop}
@@ -142,12 +182,39 @@ export default function DayColumn({
                   isDraft={!!modifiedStops[stop.id]}
                   isDraftMode={isDraftMode}
                   isAiModified={modifiedStops[stop.id]?.isAiModified}
+                  readOnlyReason={readOnlyReason}
+                  suggestionMark={
+                    marks?.newStops.has(stop.id) ? 'new'
+                      : marks?.removedStops.has(stop.id) ? 'removed'
+                      : marks?.changedStops.has(stop.id) ? 'changed'
+                      : undefined
+                  }
+                  waitingCount={review?.waiting.onStop(stop.id).length}
+                  isTrayOpen={review?.openTray === `stop:${stop.id}`}
+                  onToggleTray={review && (() => review.onToggleTray(`stop:${stop.id}`))}
                 />
+                {review?.openTray === `stop:${stop.id}` && (
+                  <SuggestionTray suggestions={review.waiting.onStop(stop.id)} review={review} />
+                )}
+                </Fragment>
               ))}
               {provided.placeholder}
             </div>
           )}
         </Droppable>
+
+        {/* --- Stops others suggested adding, until someone decides --- */}
+        {review && (
+          <div className="space-y-1.5 pb-2">
+            {review.waiting
+              .newStopsOn(day.id)
+              // While Suggesting my own are already on the board as cards
+              .filter((suggestion) => !(suggestion.mine && review.ownOnBoard))
+              .map((suggestion) => (
+                <SuggestionRow key={suggestion.id} suggestion={suggestion} review={review} />
+              ))}
+          </div>
+        )}
 
         {/* --- Inline add stop form --- */}
         {isAddStopOpen && (

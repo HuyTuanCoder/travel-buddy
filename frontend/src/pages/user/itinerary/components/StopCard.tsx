@@ -6,6 +6,8 @@ import { GripVertical, Pencil, Trash2, Sparkles, RefreshCcw } from 'lucide-react
 import type { TripStopResponse, UpdateStopRequest } from '@/types/itineraryTypes'
 import EditStopDialog from './EditStopDialog'
 import DestructiveConfirmModal from './DestructiveConfirmModal'
+import Gated from './Gated'
+import { SuggestionCount } from './SuggestionTray'
 
 // ==================== Props ====================
 
@@ -19,6 +21,14 @@ interface StopCardProps {
   isDraft?: boolean
   isDraftMode?: boolean
   isAiModified?: boolean
+  /** Set when the person cannot change the trip: dragging and the buttons are off, with this as the hover reason */
+  readOnlyReason?: string | null
+  /** My suggestion on this stop, shown in purple */
+  suggestionMark?: 'new' | 'changed' | 'removed'
+  /** Sent suggestions waiting on this stop; the count opens their tray */
+  waitingCount?: number
+  isTrayOpen?: boolean
+  onToggleTray?: () => void
 }
 
 // ==================== Stop type badge colors ====================
@@ -32,7 +42,7 @@ const stopTypeStyles: Record<string, string> = {
 
 // ==================== Component ====================
 
-export default function StopCard({ stop, index, onUpdate, onRemove, onRestore, onHardRemove, isDraft, isDraftMode, isAiModified }: StopCardProps) {
+export default function StopCard({ stop, index, onUpdate, onRemove, onRestore, onHardRemove, isDraft, isDraftMode, isAiModified, readOnlyReason, suggestionMark, waitingCount = 0, isTrayOpen = false, onToggleTray }: StopCardProps) {
   const [isEditOpen, setIsEditOpen] = useState(false)
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false)
   // Format time for display (HH:mm → "10:30 AM")
@@ -48,7 +58,7 @@ export default function StopCard({ stop, index, onUpdate, onRemove, onRestore, o
   const departure = formatTime(stop.departureTime)
 
   return (
-    <Draggable draggableId={stop.id} index={index}>
+    <Draggable draggableId={stop.id} index={index} isDragDisabled={!!readOnlyReason}>
       {(provided: any) => (
         <>
           <div
@@ -56,7 +66,9 @@ export default function StopCard({ stop, index, onUpdate, onRemove, onRestore, o
             {...provided.draggableProps}
             className={`group relative flex items-start gap-3 rounded-xl border p-3 transition-all ${
               stop.isDraftDeleted ? 'opacity-50 line-through bg-slate-50 border-slate-200 pointer-events-none' :
-              isDraft
+              suggestionMark
+                ? 'border-dashed border-violet-400 bg-violet-50/50 hover:bg-violet-50'
+              : isDraft
                 ? 'border-dashed border-blue-400 bg-blue-50/50 hover:bg-blue-50'
                 : 'border-slate-100 bg-white hover:border-slate-200 hover:shadow-sm'
             } ${provided.draggableProps.style?.isDragging ? 'bg-blue-100/80 shadow-md' : ''}`}
@@ -92,7 +104,8 @@ export default function StopCard({ stop, index, onUpdate, onRemove, onRestore, o
             {/* Drag handle */}
             <div
               {...provided.dragHandleProps}
-              className={`mt-1 cursor-grab active:cursor-grabbing text-slate-300 hover:text-slate-500 ${stop.isDraftDeleted ? 'invisible' : ''}`}
+              title={readOnlyReason ?? undefined}
+              className={`mt-1 ${readOnlyReason ? 'cursor-not-allowed text-slate-200' : 'cursor-grab active:cursor-grabbing text-slate-300 hover:text-slate-500'} ${stop.isDraftDeleted ? 'invisible' : ''}`}
             >
               <GripVertical size={16} />
             </div>
@@ -115,8 +128,13 @@ export default function StopCard({ stop, index, onUpdate, onRemove, onRestore, o
           >
             {stop.stopType.toLowerCase()}
           </Badge>
+          {suggestionMark && !stop.isDraftDeleted && (
+            <Badge variant="secondary" className="text-[9px] h-4 bg-violet-100 text-violet-700">
+              {suggestionMark === 'new' ? 'Suggested stop' : 'Suggestion'}
+            </Badge>
+          )}
           {isDraft && !isAiModified && (
-            <Badge variant="secondary" className="text-[9px] h-4 bg-blue-100 text-blue-700">Unsaved</Badge>
+            <Badge variant="secondary" className="text-[9px] h-4 bg-blue-100 text-blue-700">Draft</Badge>
           )}
         </div>
 
@@ -131,6 +149,9 @@ export default function StopCard({ stop, index, onUpdate, onRemove, onRestore, o
             <span className="text-emerald-600 font-medium">
               ${Number(stop.estimatedCost).toFixed(2)}
             </span>
+          )}
+          {waitingCount > 0 && onToggleTray && (
+            <SuggestionCount count={waitingCount} open={isTrayOpen} onClick={onToggleTray} />
           )}
         </div>
 
@@ -152,22 +173,30 @@ export default function StopCard({ stop, index, onUpdate, onRemove, onRestore, o
       {/* Action buttons — visible on hover */}
       {!stop.isDraftDeleted && (
         <div className={`flex flex-col gap-1 transition-opacity ${isAiModified ? 'mt-6 opacity-0 group-hover:opacity-100' : 'opacity-0 group-hover:opacity-100'}`}>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-7 w-7 text-slate-400 hover:text-blue-600"
-            onClick={() => setIsEditOpen(true)}
-          >
-            <Pencil size={14} />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-7 w-7 text-red-400 hover:text-red-600"
-            onClick={() => isDraftMode ? onRemove(stop.id) : setIsDeleteModalOpen(true)}
-          >
-            <Trash2 size={14} />
-          </Button>
+          <Gated reason={readOnlyReason}>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7 text-slate-400 hover:text-blue-600"
+              onClick={() => setIsEditOpen(true)}
+              disabled={!!readOnlyReason}
+              aria-label="Edit stop"
+            >
+              <Pencil size={14} />
+            </Button>
+          </Gated>
+          <Gated reason={readOnlyReason}>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7 text-red-400 hover:text-red-600"
+              onClick={() => isDraftMode ? onRemove(stop.id) : setIsDeleteModalOpen(true)}
+              disabled={!!readOnlyReason}
+              aria-label="Delete stop"
+            >
+              <Trash2 size={14} />
+            </Button>
+          </Gated>
         </div>
       )}
     </div>

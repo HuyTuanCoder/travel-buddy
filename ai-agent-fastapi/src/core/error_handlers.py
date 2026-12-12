@@ -9,6 +9,7 @@ from typing import Callable, Any
 
 from sqlalchemy import text
 from src.core.database import AsyncSessionLocal
+from src.core.session import chat_run_config, chat_thread_id, stream_channel
 from src.exceptions.base import TravelBuddyError
 from src.exceptions.tools import ToolExecutionError, ToolAPIError, ToolValidationError
 from src.exceptions.agent import AgentSystemError, LLMCoreError, GraphStateError
@@ -92,7 +93,7 @@ def celery_agent_boundary(func: Callable) -> Callable:
     @functools.wraps(func)
     async def wrapper(trip_id: str, message: str, user_id: str, correlation_id: str, itinerary_draft: dict = None, *args, **kwargs):
         log = logger.bind(thread_id=trip_id, user_id=user_id, correlation_id=correlation_id)
-        pubsub_channel = f"stream:{trip_id}"
+        pubsub_channel = stream_channel(trip_id, user_id)
         streamer = AgentStreamer(pubsub_channel)
         
         user_msg_dict = {
@@ -134,7 +135,7 @@ def celery_agent_boundary(func: Callable) -> Callable:
                     from src.core.database import DATABASE_URL
                     conn_string = DATABASE_URL.replace("+asyncpg", "")
                     async with AsyncPostgresSaver.from_conn_string(conn_string) as checkpointer:
-                        config = {"configurable": {"thread_id": trip_id}}
+                        config = {"configurable": {"thread_id": chat_thread_id(trip_id, user_id)}}
                         final_state = await checkpointer.aget(config)
                         if final_state and "channel_values" in final_state and "messages" in final_state["channel_values"]:
                             last_message = final_state["channel_values"]["messages"][-1]
@@ -167,7 +168,7 @@ async def _execute_fallback_llm(user_message: str, trip_id: str, user_id: str, c
         from src.core.config import get_llm
         llm = get_llm(temperature=0.4)
         config = {
-            "configurable": {"thread_id": trip_id, "user_id": user_id},
+            "configurable": chat_run_config(trip_id, user_id),
             "metadata": {"correlation_id": correlation_id}
         }
         fallback_msg = await llm.ainvoke([
@@ -191,9 +192,11 @@ async def _atomic_db_append(trip_id: str, user_id: str, delta_messages: list):
     async with AsyncSessionLocal() as session:
         update_query = text(
             "UPDATE chat_history SET messages = messages || CAST(:new_msgs AS jsonb), updated_at = NOW() "
-            "WHERE trip_id = :trip_id RETURNING id"
+            "WHERE trip_id = :trip_id AND user_id = :user_id RETURNING id"
         )
-        result = await session.execute(update_query, {"new_msgs": json.dumps(delta_messages), "trip_id": trip_uuid})
+        # One chat_history row per person per trip: another member's row is never appended to
+        result = await session.execute(
+            update_query, {"new_msgs": json.dumps(delta_messages), "trip_id": trip_uuid, "user_id": user_uuid})
         
         if not result.scalars().first():
             insert_query = text(

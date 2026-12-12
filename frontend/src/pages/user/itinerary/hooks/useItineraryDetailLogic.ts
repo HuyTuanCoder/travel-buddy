@@ -1,9 +1,29 @@
-import { useEffect, useState, useCallback, useRef } from 'react'
+import { useEffect, useState, useCallback, useRef, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { getItineraryDetail, updateItinerary, deleteItinerary, batchUpdateItinerary } from '@/services/itinerary/itineraryService'
 import { getMembers, inviteMember, removeMember, updateMemberRole, transferOwnership } from '@/services/itinerary/memberService'
 import { addDay, removeDay, addStop, updateStop, removeStop, reorderStops, moveStop, swapDays } from '@/services/itinerary/timelineService'
+import {
+  listSuggestions,
+  upsertSuggestion,
+  sendSuggestions,
+  discardUnsentSuggestions,
+  withdrawSuggestion,
+  deleteSuggestion,
+  acceptSuggestion,
+  rejectSuggestion,
+} from '@/services/itinerary/suggestionService'
 import { applyDraftAction, renumberStops } from '../utils/draftReducer'
+import { getPermissions } from '../utils/permissions'
+import {
+  boardMarks,
+  countUnsent,
+  deriveBoard,
+  diffBoard,
+  myLiveSuggestions,
+  planSync,
+  type PlannedSuggestion,
+} from '../utils/suggestionBoard'
 import type {
   ItineraryDetailResponse,
   MemberListResponse,
@@ -14,13 +34,33 @@ import type {
   InviteRequest,
   MemberRole,
 } from '@/types/itineraryTypes'
+import type { SuggestionResponse } from '@/types/suggestionTypes'
 
 // ==================== State shape ====================
 
+/** The switch at the top of the trip: change the trip, or suggest a change. Remembered per trip on this device. */
+export type EditMode = 'EDITING' | 'SUGGESTING'
+
+/** How long the board waits after the last change before saving its suggestions */
+export const SUGGESTION_SAVE_DELAY_MS = 300
+
+type SaveStatus = 'saved' | 'saving' | 'error'
+
+/** A failure must not stop the saves queued after it, which all wait on the same chain. */
+const keepQueueAlive = (err: unknown) => console.error('Saving suggestions failed.', err)
+
 interface DetailState {
   itinerary: ItineraryDetailResponse | null
+  /** Draft Mode: a private copy. Suggesting: the trip with my suggestions laid on it. Otherwise: the trip. */
   draftItinerary: ItineraryDetailResponse | null
   isDraftMode: boolean
+  /** The person's choice of switch; whether it applies depends on their role (see isSuggesting) */
+  editMode: EditMode
+  /** Everyone's visible suggestions: all of mine, and the others' that were sent */
+  suggestions: SuggestionResponse[]
+  saveStatus: SaveStatus
+  /** The sent suggestion being accepted, rejected or withdrawn right now */
+  decidingId: string | null
   modifiedStops: Record<string, { isAiModified?: boolean; isUserModified?: boolean }>
   members: MemberListResponse | null
   isLoading: boolean
@@ -31,10 +71,30 @@ interface DetailState {
 
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value))
 
-/** True when the draft holds anything that Save would change, including added or removed days. */
+const editModeKey = (itineraryId: string) => `travel-buddy:edit-mode:${itineraryId}`
+
+const readEditMode = (itineraryId: string): EditMode =>
+  localStorage.getItem(editModeKey(itineraryId)) === 'SUGGESTING' ? 'SUGGESTING' : 'EDITING'
+
+/**
+ * True when changes become suggestions: the person can suggest and either cannot change the trip directly
+ * (an editor while the owner reviews) or has chosen Suggesting.
+ */
+const isSuggesting = (state: DetailState) => {
+  const trip = state.itinerary
+  if (!trip) return false
+  const perms = getPermissions(trip.role, trip.collaborationMode, trip.status)
+  return perms.canSuggest && (!perms.canEdit || state.editMode === 'SUGGESTING')
+}
+
+/** Changes go to the board on screen, not to the server: in Draft Mode, and while Suggesting. */
+const isStaged = (state: DetailState) => state.isDraftMode || isSuggesting(state)
+
+/** True when the Draft holds anything that Apply to trip would change, including added or removed days. */
 const hasUnsavedChanges = (state: DetailState) =>
-  Object.keys(state.modifiedStops).length > 0 ||
-  JSON.stringify(state.draftItinerary?.days) !== JSON.stringify(state.itinerary?.days)
+  !isSuggesting(state) &&
+  (Object.keys(state.modifiedStops).length > 0 ||
+    JSON.stringify(state.draftItinerary?.days) !== JSON.stringify(state.itinerary?.days))
 
 /** A copy of the trip with one stop moved, or null when either day does not exist. */
 const withStopMoved = (
@@ -63,11 +123,22 @@ export function useItineraryDetailLogic(itineraryId: string) {
     itinerary: null,
     draftItinerary: null,
     isDraftMode: false,
+    editMode: readEditMode(itineraryId),
+    suggestions: [],
+    saveStatus: 'saved',
+    decidingId: null,
     modifiedStops: {},
     members: null,
     isLoading: true,
     error: null,
   })
+
+  // Read by saves that run after the render that queued them
+  const stateRef = useRef(state)
+  stateRef.current = state
+  // Saves of suggestions run one at a time, in order; `created` remembers the ids the server gave new stops and days
+  const saveQueueRef = useRef<Promise<void>>(Promise.resolve())
+  const createdRef = useRef<Record<string, string>>({})
 
   // --- Track which day is expanded for adding stops ---
   const [addStopDayId, setAddStopDayId] = useState<string | null>(null)
@@ -80,16 +151,25 @@ export function useItineraryDetailLogic(itineraryId: string) {
   const fetchDetail = useCallback(async () => {
     setState((prev) => ({ ...prev, isLoading: true, error: null }))
     try {
-      const [detail, memberList] = await Promise.all([
+      // Suggestions still being saved must reach the server first, or the reload would show the trip without them
+      await saveQueueRef.current
+      const [detail, memberList, suggestionList] = await Promise.all([
         getItineraryDetail(itineraryId),
         getMembers(itineraryId),
+        // The trip is still worth showing if its suggestions cannot be read
+        listSuggestions(itineraryId).catch((): SuggestionResponse[] => []),
       ])
       setState((prev) => {
+        const next = { ...prev, itinerary: detail, suggestions: suggestionList }
         // A reload (after a rename, say) must not throw away work that has not been saved
         const keepDraft = prev.draftItinerary?.id === detail.id && hasUnsavedChanges(prev)
         return {
-          itinerary: detail,
-          draftItinerary: keepDraft ? { ...detail, days: prev.draftItinerary!.days } : clone(detail),
+          ...next,
+          draftItinerary: isSuggesting(next)
+            ? deriveBoard(detail, suggestionList)
+            : keepDraft
+              ? { ...detail, days: prev.draftItinerary!.days }
+              : clone(detail),
           isDraftMode: keepDraft,
           modifiedStops: keepDraft ? prev.modifiedStops : {},
           members: memberList,
@@ -142,7 +222,7 @@ export function useItineraryDetailLogic(itineraryId: string) {
 
   // Append a new day to the timeline
   const handleAddDay = async (payload: AddDayRequest) => {
-    if (state.isDraftMode) {
+    if (isStaged(state)) {
       setState(prev => {
         if (!prev.draftItinerary) return prev
         const newDraft = JSON.parse(JSON.stringify(prev.draftItinerary))
@@ -173,11 +253,17 @@ export function useItineraryDetailLogic(itineraryId: string) {
 
   // Remove a day and its stops
   const handleRemoveDay = async (dayId: string) => {
-    if (state.isDraftMode) {
+    if (isStaged(state)) {
       setState(prev => {
         if (!prev.draftItinerary) return prev
         const newDraft = JSON.parse(JSON.stringify(prev.draftItinerary))
-        newDraft.days = newDraft.days.filter((d: any) => d.id !== dayId)
+        const existsOnServer = prev.itinerary?.days.some((d) => d.id === dayId)
+        if (isSuggesting(prev) && existsOnServer) {
+          // A suggested removal stays on the board as a ghost, so it can be undone
+          newDraft.days.find((d: any) => d.id === dayId).isDraftDeleted = true
+        } else {
+          newDraft.days = newDraft.days.filter((d: any) => d.id !== dayId)
+        }
         return { ...prev, draftItinerary: newDraft }
       })
       return
@@ -265,14 +351,14 @@ export function useItineraryDetailLogic(itineraryId: string) {
     sourceIndex: number,
     destIndex: number
   ) => {
-    const current = state.isDraftMode ? state.draftItinerary : state.itinerary
+    const current = isStaged(state) ? state.draftItinerary : state.itinerary
     const moved = current && withStopMoved(current, sourceDayId, destDayId, sourceIndex, destIndex)
     if (!moved) return
 
     // 1. Silent Acceptance: Instantly mutate the correct state (Draft or Normal)
     const { next, movedStopId, sourceStopIds } = moved
     setState((prev) =>
-      prev.isDraftMode
+      isStaged(prev)
         ? {
             ...prev,
             draftItinerary: next,
@@ -284,8 +370,8 @@ export function useItineraryDetailLogic(itineraryId: string) {
         : { ...prev, itinerary: next, draftItinerary: next }, // Sync draft in normal mode
     )
 
-    // 2. If in Draft Mode, we do NOT hit the DB. We just let local state persist.
-    if (state.isDraftMode) return
+    // 2. In Draft Mode or while Suggesting, we do NOT change the trip. The board on screen holds the change.
+    if (isStaged(state)) return
 
     // 3. Normal Mode: send in the background
     if (sourceDayId === destDayId) {
@@ -298,7 +384,7 @@ export function useItineraryDetailLogic(itineraryId: string) {
   // Swap Days (Optimistic)
   const handleSwapDays = (dayA: number, dayB: number) => {
     setState((prev) => {
-      const targetItinerary = prev.isDraftMode ? prev.draftItinerary : prev.itinerary;
+      const targetItinerary = isStaged(prev) ? prev.draftItinerary : prev.itinerary;
       if (!targetItinerary) return prev;
       
       const newItin = JSON.parse(JSON.stringify(targetItinerary));
@@ -311,12 +397,12 @@ export function useItineraryDetailLogic(itineraryId: string) {
       }
       newItin.days.sort((a: any, b: any) => a.dayNumber - b.dayNumber);
 
-      return prev.isDraftMode 
+      return isStaged(prev)
         ? { ...prev, draftItinerary: newItin }
         : { ...prev, itinerary: newItin, draftItinerary: newItin };
     });
 
-    if (state.isDraftMode) return;
+    if (isStaged(state)) return;
 
     queueWrite(() => swapDays(itineraryId, { dayA, dayB }))
   }
@@ -325,6 +411,8 @@ export function useItineraryDetailLogic(itineraryId: string) {
 
   const toggleDraftMode = (force?: boolean) => {
     setState((prev) => {
+      // Draft Mode belongs to Editing; while Suggesting the board already holds changes privately
+      if (isSuggesting(prev)) return prev
       const isDraftMode = force !== undefined ? force : !prev.isDraftMode
       // Leaving with unsaved work would send the next click to the saved trip, underneath the draft
       if (!isDraftMode && hasUnsavedChanges(prev)) return prev
@@ -351,7 +439,7 @@ export function useItineraryDetailLogic(itineraryId: string) {
         if (source === 'USER') newModifiedStops[id].isUserModified = true
       })
 
-      return { ...prev, isDraftMode: true, draftItinerary: newDraft, modifiedStops: newModifiedStops }
+      return { ...prev, isDraftMode: prev.isDraftMode || !isSuggesting(prev), draftItinerary: newDraft, modifiedStops: newModifiedStops }
     })
   }
 
@@ -371,7 +459,8 @@ export function useItineraryDetailLogic(itineraryId: string) {
       // Sort days by dayNumber so UI reflects swaps properly
       newDraft.days.sort((a: any, b: any) => a.dayNumber - b.dayNumber);
 
-      return { ...prev, isDraftMode: true, draftItinerary: newDraft, modifiedStops: newModifiedStops };
+      // While Suggesting the changes are suggestions; otherwise they open a Draft
+      return { ...prev, isDraftMode: prev.isDraftMode || !isSuggesting(prev), draftItinerary: newDraft, modifiedStops: newModifiedStops };
     });
   }, [itineraryId]);
 
@@ -436,6 +525,197 @@ export function useItineraryDetailLogic(itineraryId: string) {
       }))
     }
   }
+
+  // ==================== Suggesting ====================
+
+  /**
+   * Makes the server's suggestions match a set of planned ones: deletes what the board dropped (a sent one is
+   * withdrawn first), creates and updates the rest. Returns the suggestions as they now stand.
+   */
+  const savePlan = async (planned: PlannedSuggestion[]): Promise<SuggestionResponse[]> => {
+    const current = stateRef.current.suggestions
+    const plan = planSync(planned, current, createdRef.current)
+    if (plan.upserts.length === 0 && plan.deletes.length === 0) return current
+
+    setState((prev) => ({ ...prev, saveStatus: 'saving' }))
+    let latest = current
+    try {
+      for (const gone of plan.deletes) {
+        if (gone.status === 'PENDING') await withdrawSuggestion(gone.id)
+        await deleteSuggestion(gone.id)
+        latest = latest.filter((suggestion) => suggestion.id !== gone.id)
+      }
+      for (const item of plan.upserts) {
+        const saved = await upsertSuggestion(itineraryId, {
+          id: item.id,
+          kind: item.kind,
+          targetId: item.targetId,
+          content: item.content,
+        })
+        createdRef.current[item.key] = saved.id
+        latest = [...latest.filter((suggestion) => suggestion.id !== saved.id), saved]
+      }
+      setState((prev) => ({ ...prev, suggestions: latest, saveStatus: 'saved' }))
+    } catch (err: any) {
+      // What did get saved stays known, so the next try does not create it twice
+      setState((prev) => ({
+        ...prev,
+        suggestions: latest,
+        saveStatus: 'error',
+        error: err?.message ?? 'Failed to save your suggestions.',
+      }))
+    }
+    return latest
+  }
+
+  /** Saves what the board stands for. Queued, so saves never overlap. */
+  const saveSuggestions = useCallback((): Promise<void> => {
+    saveQueueRef.current = saveQueueRef.current.then(async () => {
+      const current = stateRef.current
+      if (!current.itinerary || !current.draftItinerary || !isSuggesting(current)) return
+      await savePlan(diffBoard(current.itinerary, current.draftItinerary))
+    }).catch(keepQueueAlive)
+    return saveQueueRef.current
+  }, [itineraryId])
+
+  const suggesting = isSuggesting(state)
+
+  // Autosave: shortly after the board last changed, as in a shared document
+  useEffect(() => {
+    if (!suggesting) return
+    const timer = setTimeout(saveSuggestions, SUGGESTION_SAVE_DELAY_MS)
+    return () => clearTimeout(timer)
+  }, [state.draftItinerary, suggesting, saveSuggestions])
+
+  // Leaving the page must not lose the last change
+  useEffect(() => () => { void saveSuggestions() }, [saveSuggestions])
+
+  const reloadSuggestions = async () => {
+    const list = await listSuggestions(itineraryId)
+    setState((prev) =>
+      isSuggesting(prev)
+        ? {
+            ...prev,
+            suggestions: list,
+            draftItinerary: prev.itinerary ? deriveBoard(prev.itinerary, list) : prev.draftItinerary,
+            modifiedStops: {},
+            saveStatus: 'saved',
+          }
+        : { ...prev, suggestions: list },
+    )
+  }
+
+  /** Switch between changing the trip and suggesting changes. */
+  const handleSetEditMode = async (mode: EditMode) => {
+    const current = stateRef.current
+    if (!current.itinerary || mode === current.editMode) return
+    if (mode === 'SUGGESTING') {
+      const perms = getPermissions(current.itinerary.role, current.itinerary.collaborationMode, current.itinerary.status)
+      // A Draft with changes must be applied, discarded or suggested first: one thing at a time covers the board
+      if (!perms.canSuggest || hasUnsavedChanges(current)) return
+      localStorage.setItem(editModeKey(itineraryId), mode)
+      setState((prev) => ({
+        ...prev,
+        editMode: mode,
+        isDraftMode: false,
+        modifiedStops: {},
+        draftItinerary: prev.itinerary ? deriveBoard(prev.itinerary, prev.suggestions) : null,
+      }))
+      return
+    }
+    await saveSuggestions() // the board is about to be replaced by the real trip
+    localStorage.setItem(editModeKey(itineraryId), mode)
+    setState((prev) => ({
+      ...prev,
+      editMode: mode,
+      modifiedStops: {},
+      draftItinerary: prev.itinerary ? clone(prev.itinerary) : null,
+    }))
+  }
+
+  /** Publishes all my unsent suggestions. */
+  const handleSendSuggestions = async () => {
+    await saveSuggestions()
+    try {
+      await sendSuggestions(itineraryId)
+      await reloadSuggestions()
+    } catch (err: any) {
+      setState((prev) => ({ ...prev, error: err?.message ?? 'Failed to send your suggestions.' }))
+    }
+  }
+
+  /** Drops my unsent suggestions and rolls sent ones back to what others see. */
+  const handleDiscardSuggestions = async () => {
+    await saveSuggestions()
+    try {
+      await discardUnsentSuggestions(itineraryId)
+      await reloadSuggestions()
+    } catch (err: any) {
+      setState((prev) => ({ ...prev, error: err?.message ?? 'Failed to discard your suggestions.' }))
+    }
+  }
+
+  /**
+   * Moves the Draft's changes into unsent suggestions. The Draft is found by comparing it with the trip; where
+   * I already had a suggestion for the same stop, the Draft's version replaces it.
+   */
+  const handleSuggestInstead = () => {
+    saveQueueRef.current = saveQueueRef.current.then(async () => {
+      const current = stateRef.current
+      if (!current.itinerary || !current.draftItinerary || !current.isDraftMode) return
+      const fromDraft = diffBoard(current.itinerary, current.draftItinerary)
+      const mine = diffBoard(current.itinerary, deriveBoard(current.itinerary, current.suggestions))
+      const replaced = new Set(fromDraft.map((item) => item.key))
+      const saved = await savePlan([...mine.filter((item) => !replaced.has(item.key)), ...fromDraft])
+      localStorage.setItem(editModeKey(itineraryId), 'SUGGESTING')
+      setState((prev) => ({
+        ...prev,
+        editMode: 'SUGGESTING',
+        isDraftMode: false,
+        modifiedStops: {},
+        draftItinerary: prev.itinerary ? deriveBoard(prev.itinerary, saved) : null,
+      }))
+    }).catch(keepQueueAlive)
+    return saveQueueRef.current
+  }
+
+  /**
+   * Accepts or rejects a sent suggestion. Accepting changes the trip, so everything is reloaded afterwards; if it
+   * went out of date meanwhile the server says so, and the reload shows the trip as it is now.
+   */
+  const handleDecideSuggestion = async (suggestionId: string, decision: 'accept' | 'reject') => {
+    setState((prev) => ({ ...prev, decidingId: suggestionId, error: null }))
+    let failure: string | null = null
+    try {
+      await (decision === 'accept' ? acceptSuggestion : rejectSuggestion)(suggestionId)
+    } catch (err: any) {
+      failure = err?.message ?? `Failed to ${decision} the suggestion.`
+    }
+    await fetchDetail() // clears the error banner, so the failure is shown after it
+    setState((prev) => ({ ...prev, decidingId: null, error: failure ?? prev.error }))
+  }
+
+  /** Takes one of my sent suggestions back: only I can see it again until I send it. */
+  const handleWithdrawSuggestion = async (suggestionId: string) => {
+    setState((prev) => ({ ...prev, decidingId: suggestionId, error: null }))
+    try {
+      await saveSuggestions()
+      await withdrawSuggestion(suggestionId)
+      await reloadSuggestions()
+    } catch (err: any) {
+      setState((prev) => ({ ...prev, error: err?.message ?? 'Failed to withdraw the suggestion.' }))
+    }
+    setState((prev) => ({ ...prev, decidingId: null }))
+  }
+
+  // What the board stands for right now: the colours on the cards and the count on the bar
+  const plannedSuggestions = useMemo(
+    () =>
+      (suggesting || state.isDraftMode) && state.itinerary && state.draftItinerary
+        ? diffBoard(state.itinerary, state.draftItinerary)
+        : [],
+    [suggesting, state.isDraftMode, state.itinerary, state.draftItinerary],
+  )
 
   // ==================== Member Actions ====================
 
@@ -504,6 +784,27 @@ export function useItineraryDetailLogic(itineraryId: string) {
     isDraftMode: state.isDraftMode,
     modifiedStops: state.modifiedStops,
     hasUnsavedChanges: hasUnsavedChanges(state),
+
+    // Suggesting
+    isSuggesting: suggesting,
+    /** Where edits go: the board on screen (a Draft, or suggestions) rather than the saved trip */
+    isStaged: isStaged(state),
+    editMode: (suggesting ? 'SUGGESTING' : 'EDITING') as EditMode,
+    suggestions: state.suggestions,
+    saveStatus: state.saveStatus,
+    unsentCount: suggesting ? countUnsent(plannedSuggestions, state.suggestions, createdRef.current) : 0,
+    /** Open suggestions of mine, shown on the switch while Editing */
+    myOpenSuggestionCount: myLiveSuggestions(state.suggestions).length,
+    marks: boardMarks(plannedSuggestions),
+    /** How many changes the Draft or the suggestions hold, counted the way they would be saved */
+    plannedSuggestionCount: plannedSuggestions.length,
+    handleSetEditMode,
+    handleSendSuggestions,
+    handleDiscardSuggestions,
+    handleSuggestInstead,
+    decidingId: state.decidingId,
+    handleDecideSuggestion,
+    handleWithdrawSuggestion,
     members: state.members,
     isLoading: state.isLoading,
     error: state.error,

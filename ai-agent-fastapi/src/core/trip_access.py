@@ -26,17 +26,32 @@ async def verify_trip_membership(trip_id: str, user_id: str) -> None:
     * 400 - ``trip_id`` is not a valid UUID
     * 503 - itinerary-service unreachable or timed out. Fails CLOSED: no verdict means no access.
     """
+    await _ask_itinerary_service("VerifyTripMembership", trip_id, user_id,
+                                 denied_detail="You are not a member of this trip.")
+
+
+async def verify_ai_access(trip_id: str, user_id: str) -> None:
+    """
+    Raises HTTPException unless ``user_id`` may USE the AI chat on ``trip_id``: owners and editors only.
+    Viewers can read the trip but get 403 here, so nothing is queued for the agent on their behalf.
+    Same 400 and 503 behavior as :func:`verify_trip_membership`.
+    """
+    await _ask_itinerary_service("VerifyAiAccess", trip_id, user_id,
+                                 denied_detail="Only owners and editors can use the AI assistant on this trip.")
+
+
+async def _ask_itinerary_service(rpc_name: str, trip_id: str, user_id: str, denied_detail: str) -> None:
     request = itinerary_pb2.VerifyTripMembershipGrpcRequest(trip_id=trip_id, user_id=user_id)
     try:
         # Async boundary: grpc.aio awaits the RPC without blocking the FastAPI event loop.
         async with grpc.aio.insecure_channel(settings.ITINERARY_GRPC_URL) as channel:
             stub = itinerary_pb2_grpc.ItineraryGrpcServiceStub(channel)
-            await stub.VerifyTripMembership(request, timeout=VERIFY_TIMEOUT_SECONDS)
+            await getattr(stub, rpc_name)(request, timeout=VERIFY_TIMEOUT_SECONDS)
     except grpc.aio.AioRpcError as e:
         code = e.code()
         if code == grpc.StatusCode.PERMISSION_DENIED:
-            raise HTTPException(status_code=403, detail="You are not a member of this trip.")
+            raise HTTPException(status_code=403, detail=denied_detail)
         if code == grpc.StatusCode.INVALID_ARGUMENT:
             raise HTTPException(status_code=400, detail="Invalid trip_id format. Must be a valid UUID.")
-        logger.error("Trip membership check failed", trip_id=trip_id, grpc_code=str(code), exc_info=True)
+        logger.error("Trip authorization check failed", rpc=rpc_name, trip_id=trip_id, grpc_code=str(code), exc_info=True)
         raise HTTPException(status_code=503, detail="Trip authorization service unavailable.")

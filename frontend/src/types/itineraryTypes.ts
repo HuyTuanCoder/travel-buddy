@@ -3,6 +3,8 @@
 export type ItineraryStatus = 'DRAFT' | 'UPCOMING' | 'ONGOING' | 'COMPLETED' | 'CANCELLED'
 export type MemberRole = 'OWNER' | 'EDITOR' | 'VIEWER'
 export type StopType = 'ATTRACTION' | 'LODGING' | 'RESTAURANT' | 'TRANSIT'
+/** OPEN: editors change the trip directly. REVIEW: only the owner does; editors suggest. */
+export type CollaborationMode = 'OPEN' | 'REVIEW'
 
 // ==================== Itinerary CRUD ====================
 
@@ -15,6 +17,8 @@ export interface UpdateItineraryRequest {
   title?: string
   timezone?: string
   status?: ItineraryStatus
+  /** Owner only */
+  collaborationMode?: CollaborationMode
 }
 
 export interface ItineraryResponse {
@@ -23,6 +27,7 @@ export interface ItineraryResponse {
   title: string
   status: ItineraryStatus
   timezone: string
+  collaborationMode: CollaborationMode
   createdAt: string
   updatedAt: string
 }
@@ -32,6 +37,7 @@ export interface ItinerarySummaryResponse {
   title: string
   status: ItineraryStatus
   timezone: string
+  collaborationMode: CollaborationMode
   role: MemberRole
   createdAt: string
 }
@@ -76,6 +82,9 @@ export interface ItineraryDetailResponse {
   title: string
   status: ItineraryStatus
   timezone: string
+  collaborationMode: CollaborationMode
+  /** The signed-in user's own role on this trip */
+  role: MemberRole
   createdAt: string
   updatedAt: string
   members: ItineraryMemberResponse[]

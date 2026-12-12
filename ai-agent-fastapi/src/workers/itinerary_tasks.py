@@ -4,6 +4,7 @@ import uuid
 import asyncio
 from sqlalchemy import text
 from src.core.database import AsyncSessionLocal
+from src.core.session import chat_run_config, chat_thread_id
 import structlog
 import redis.asyncio as redis
 from celery import shared_task
@@ -57,11 +58,12 @@ async def _run_chat(trip_id: str, message: str, user_id: str, correlation_id: st
         
         inputs = _build_graph_inputs(message, itinerary_draft)
         
+        config_thread = chat_thread_id(trip_id, user_id)
         config = {
-            "configurable": {"thread_id": trip_id, "user_id": user_id},
+            "configurable": chat_run_config(trip_id, user_id),
             "metadata": {
                 "langfuse_user_id": user_id,
-                "langfuse_session_id": trip_id,
+                "langfuse_session_id": config_thread,
                 "correlation_id": correlation_id,
             }
         }
@@ -86,7 +88,7 @@ async def _run_chat(trip_id: str, message: str, user_id: str, correlation_id: st
                 log.info(f"Successfully rolled back thread {trip_id} to last healthy checkpoint.")
             else:
                 log.error("No healthy checkpoint found. Thread is unrecoverable. Resetting thread.")
-                config["configurable"]["thread_id"] = f"{trip_id}-reset-{uuid.uuid4().hex[:8]}"
+                config["configurable"]["thread_id"] = f"{config_thread}-reset-{uuid.uuid4().hex[:8]}"
         # -----------------------------------------------
 
         log.info("Invoking LangGraph with streaming")

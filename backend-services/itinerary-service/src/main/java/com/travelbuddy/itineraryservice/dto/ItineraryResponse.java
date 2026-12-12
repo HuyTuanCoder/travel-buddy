@@ -1,5 +1,6 @@
 package com.travelbuddy.itineraryservice.dto;
 
+import com.travelbuddy.itineraryservice.model.CollaborationMode;
 import com.travelbuddy.itineraryservice.model.ItineraryStatus;
 
 import java.time.Instant;
@@ -16,6 +17,7 @@ public class ItineraryResponse {
   private String title;
   private ItineraryStatus status;
   private String timezone;
+  private CollaborationMode collaborationMode;
   private Instant createdAt;
   private Instant updatedAt;
 
@@ -33,6 +35,8 @@ public class ItineraryResponse {
   public ItineraryStatus getStatus() { return status; }
   public void setStatus(ItineraryStatus status) { this.status = status; }
 
+  public CollaborationMode getCollaborationMode() { return collaborationMode; }
+  public void setCollaborationMode(CollaborationMode collaborationMode) { this.collaborationMode = collaborationMode; }
   public String getTimezone() { return timezone; }
   public void setTimezone(String timezone) { this.timezone = timezone; }
 

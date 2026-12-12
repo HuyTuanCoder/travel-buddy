@@ -7,6 +7,7 @@ import os
 from src.schemas.agent import AgentState
 from src.core.config import get_llm
 from src.core.telemetry import publish_thought
+from src.core.session import stream_channel_for
 from langchain_core.runnables import RunnableConfig
 from src.core.error_handlers import node_error_boundary
 
@@ -29,7 +30,7 @@ async def evaluate_itinerary(state: AgentState, config: RunnableConfig):
     """
     thread_id = config.get("configurable", {}).get("thread_id", "")
     if thread_id:
-        await publish_thought(f"stream:{thread_id}", "Critic evaluating proposed itinerary against constraints...")
+        await publish_thought(stream_channel_for(config), "Critic evaluating proposed itinerary against constraints...")
 
     messages = state.get("messages", [])
     retry_count = state.get("retry_count", 0)
@@ -120,7 +121,7 @@ async def evaluate_itinerary(state: AgentState, config: RunnableConfig):
         logger.warning(f"Critic Node: REJECTED. Feedback: {feedback}")
         
         if thread_id:
-            await publish_thought(f"stream:{thread_id}", f"\n\n> Critic Rejected Itinerary:\n> {feedback}\n")
+            await publish_thought(stream_channel_for(config), f"\n\n> Critic Rejected Itinerary:\n> {feedback}\n")
         
         # --- THE INTRA-TURN STATE COLLAPSER ---
         # If the critic rejects, we delete the bad final AI message so it can try again

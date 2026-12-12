@@ -304,6 +304,27 @@ class ItineraryGrpcServiceImplTest {
   }
 
   @Test
+  void verifyAiAccess_succeedsWhenAllowedAndMapsRefusalAndBadIdsToGrpcCodes() {
+    UUID tripId = UUID.randomUUID();
+    // lenient: the strict stubbing check would flag the editor call below as a mismatch with this viewer stub
+    org.mockito.Mockito.lenient().doThrow(new AccessDeniedException("viewers cannot use the AI"))
+        .when(accessGuard).verifyAiAccess(tripId, "viewer");
+
+    assertTrue(stub.verifyAiAccess(VerifyTripMembershipGrpcRequest.newBuilder()
+        .setTripId(tripId.toString()).setUserId("editor").build()).getSuccess());
+
+    StatusRuntimeException denied = assertThrows(StatusRuntimeException.class, () ->
+        stub.verifyAiAccess(VerifyTripMembershipGrpcRequest.newBuilder()
+            .setTripId(tripId.toString()).setUserId("viewer").build()));
+    assertEquals(Status.Code.PERMISSION_DENIED, denied.getStatus().getCode());
+
+    StatusRuntimeException invalid = assertThrows(StatusRuntimeException.class, () ->
+        stub.verifyAiAccess(VerifyTripMembershipGrpcRequest.newBuilder()
+            .setTripId("not-a-uuid").setUserId("editor").build()));
+    assertEquals(Status.Code.INVALID_ARGUMENT, invalid.getStatus().getCode());
+  }
+
+  @Test
   void verifyTripMembership_mapsNonMemberToPermissionDeniedAndBadTripIdToInvalidArgument() {
     UUID tripId = UUID.randomUUID();
     when(accessGuard.verifyMembership(tripId, "intruder"))

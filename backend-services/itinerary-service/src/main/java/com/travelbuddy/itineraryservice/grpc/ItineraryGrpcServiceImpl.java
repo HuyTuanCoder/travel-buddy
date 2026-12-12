@@ -149,6 +149,23 @@ public class ItineraryGrpcServiceImpl extends ItineraryGrpcServiceGrpc.Itinerary
         }
     }
 
+    /**
+     * Authorization probe for the AI chat: the user must be an OWNER or EDITOR of the trip, so viewers are
+     * refused before anything is queued for the agent.
+     */
+    @Override
+    public void verifyAiAccess(VerifyTripMembershipGrpcRequest request, StreamObserver<EmptyGrpcResponse> responseObserver) {
+        log.info("[gRPC] VerifyAiAccess for Trip: {}", request.getTripId());
+        try {
+            accessGuard.verifyAiAccess(UUID.fromString(request.getTripId()), request.getUserId());
+            responseObserver.onNext(EmptyGrpcResponse.newBuilder().setSuccess(true).build());
+            responseObserver.onCompleted();
+        } catch (Exception e) {
+            log.warn("[gRPC] VerifyAiAccess rejected: {}", e.getMessage());
+            responseObserver.onError(toGrpcError(e));
+        }
+    }
+
     @Override
     public void updateStop(UpdateStopGrpcRequest request, StreamObserver<TripStopGrpcResponse> responseObserver) {
         log.info("[gRPC] UpdateStop for Stop: {}", request.getStopId());

@@ -1,6 +1,7 @@
 package travelbuddy.apigateway.controller;
 
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -15,6 +16,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -56,7 +58,7 @@ class AiStreamControllerTest {
     AiStreamController controller = new AiStreamController(httpClient, Runnable::run);
     MockMvc mockMvc = MockMvcBuilders.standaloneSetup(controller).build();
 
-    MvcResult mvcResult = mockMvc.perform(get("/api/v1/ai-stream/chat/trip-42/stream"))
+    MvcResult mvcResult = mockMvc.perform(get("/api/v1/ai-stream/chat/trip-42/stream").header("X-User-Id", "user-1"))
         .andExpect(request().asyncStarted())
         .andReturn();
 
@@ -74,6 +76,25 @@ class AiStreamControllerTest {
 
   @SuppressWarnings("unchecked")
   @Test
+  void streamChat_forwardsTheValidatedUserIdUpstream() throws Exception {
+    HttpClient httpClient = mock(HttpClient.class);
+    HttpResponse<InputStream> response = mock(HttpResponse.class);
+    when(response.body()).thenReturn(new ByteArrayInputStream("data: {\"type\":\"done\"}\n".getBytes(StandardCharsets.UTF_8)));
+    ArgumentCaptor<HttpRequest> upstream = ArgumentCaptor.forClass(HttpRequest.class);
+    when(httpClient.send(upstream.capture(), any(HttpResponse.BodyHandler.class))).thenReturn(response);
+
+    AiStreamController controller = new AiStreamController(httpClient, Runnable::run);
+    MockMvc mockMvc = MockMvcBuilders.standaloneSetup(controller).build();
+    MvcResult mvcResult = mockMvc.perform(get("/api/v1/ai-stream/chat/trip-7/stream").header("X-User-Id", "user-xyz"))
+        .andExpect(request().asyncStarted())
+        .andReturn();
+    mockMvc.perform(asyncDispatch(mvcResult)).andExpect(status().isOk());
+
+    assertEquals(java.util.Optional.of("user-xyz"), upstream.getValue().headers().firstValue("X-User-Id"));
+  }
+
+  @SuppressWarnings("unchecked")
+  @Test
   void streamChat_completesCleanlyAtEofEvenWithoutDoneEvent() throws Exception {
     HttpClient httpClient = mock(HttpClient.class);
     HttpResponse<InputStream> response = mock(HttpResponse.class);
@@ -86,7 +107,7 @@ class AiStreamControllerTest {
     AiStreamController controller = new AiStreamController(httpClient, Runnable::run);
     MockMvc mockMvc = MockMvcBuilders.standaloneSetup(controller).build();
 
-    MvcResult mvcResult = mockMvc.perform(get("/api/v1/ai-stream/chat/trip-55/stream"))
+    MvcResult mvcResult = mockMvc.perform(get("/api/v1/ai-stream/chat/trip-55/stream").header("X-User-Id", "user-1"))
         .andExpect(request().asyncStarted())
         .andReturn();
 
@@ -111,7 +132,7 @@ class AiStreamControllerTest {
     });
     MockMvc mockMvc = MockMvcBuilders.standaloneSetup(controller).build();
 
-    MvcResult mvcResult = mockMvc.perform(get("/api/v1/ai-stream/chat/trip-99/stream"))
+    MvcResult mvcResult = mockMvc.perform(get("/api/v1/ai-stream/chat/trip-99/stream").header("X-User-Id", "user-1"))
         .andExpect(request().asyncStarted())
         .andReturn();
 

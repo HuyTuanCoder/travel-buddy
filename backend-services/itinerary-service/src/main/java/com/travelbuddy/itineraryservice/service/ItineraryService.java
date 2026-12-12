@@ -26,6 +26,7 @@ public class ItineraryService {
   private final ItineraryRepository itineraryRepository;
   private final ItineraryMemberRepository memberRepository;
   private final ItineraryInvitationRepository invitationRepository;
+  private final SuggestionRepository suggestionRepository;
   private final ItineraryDayRepository dayRepository;
   private final TripStopRepository stopRepository;
   private final ItineraryMapper mapper;
@@ -35,6 +36,7 @@ public class ItineraryService {
   public ItineraryService(ItineraryRepository itineraryRepository,
                           ItineraryMemberRepository memberRepository,
                           ItineraryInvitationRepository invitationRepository,
+                          SuggestionRepository suggestionRepository,
                           ItineraryDayRepository dayRepository,
                           TripStopRepository stopRepository,
                           ItineraryMapper mapper,
@@ -43,6 +45,7 @@ public class ItineraryService {
     this.itineraryRepository = itineraryRepository;
     this.memberRepository = memberRepository;
     this.invitationRepository = invitationRepository;
+    this.suggestionRepository = suggestionRepository;
     this.dayRepository = dayRepository;
     this.stopRepository = stopRepository;
     this.mapper = mapper;
@@ -126,6 +129,10 @@ public class ItineraryService {
 
     // 6. Assemble the full nested response, injecting location data into stops
     ItineraryDetailResponse response = mapper.toDetailResponse(itinerary, members, days, stopsByDayId, locationData);
+    members.stream()
+        .filter(member -> member.getUserId().equals(userId))
+        .findFirst()
+        .ifPresent(member -> response.setRole(member.getRole()));
     log.info("[getItineraryDetail] <<< Output: {}", response);
     return response;
   }
@@ -141,6 +148,12 @@ public class ItineraryService {
 
     // 2. Verify the user has OWNER or EDITOR role
     accessGuard.verifyEditPermission(itineraryId, userId);
+
+    // Changing who may edit directly is the owner's decision, not an editor's
+    if (request.getCollaborationMode() != null) {
+      accessGuard.verifyOwnership(itineraryId, userId);
+      itinerary.setCollaborationMode(request.getCollaborationMode());
+    }
 
     // 3. Apply only the non-null fields from the request (partial update)
     if (request.getTitle() != null) {
@@ -314,7 +327,7 @@ public class ItineraryService {
     // 2. Verify the user is the OWNER — only owners can delete a trip
     accessGuard.verifyOwnership(itineraryId, userId);
 
-    // 3. Cascade delete in order: stops → days → invitations → members → itinerary
+    // 3. Cascade delete in order: stops → days → suggestions → invitations → members → itinerary
     List<ItineraryDay> days = dayRepository.findByItineraryIdOrderByDayNumberAsc(itineraryId);
     List<UUID> dayIds = days.stream().map(ItineraryDay::getId).collect(Collectors.toList());
 
@@ -322,6 +335,7 @@ public class ItineraryService {
       stopRepository.deleteByDayIds(dayIds);
     }
     dayRepository.deleteByItineraryId(itineraryId);
+    suggestionRepository.deleteByItineraryId(itineraryId);
     invitationRepository.deleteByItineraryId(itineraryId);
     memberRepository.deleteByItineraryId(itineraryId);
     itineraryRepository.delete(itinerary);
