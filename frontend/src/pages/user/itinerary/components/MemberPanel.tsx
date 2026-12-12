@@ -5,6 +5,7 @@ import { Input } from '@/components/ui/input'
 import { Separator } from '@/components/ui/separator'
 import Gated from './Gated'
 import type {
+  CollaborationMode,
   MemberListResponse,
   MemberRole,
 } from '@/types/itineraryTypes'
@@ -19,6 +20,8 @@ interface MemberPanelProps {
   onTransferOwnership: (userId: string) => void
   /** Set when the person is not the owner: inviting and managing members grey out, with this as the hover reason */
   ownerOnlyReason?: string | null
+  collaborationMode?: CollaborationMode
+  onChangeCollaborationMode?: (mode: CollaborationMode) => void
 }
 
 // ==================== Role badge colors ====================
@@ -31,7 +34,7 @@ const roleStyles: Record<string, string> = {
 
 // ==================== Component ====================
 
-export default function MemberPanel({ members, onInvite, onRemoveMember, onUpdateRole, onTransferOwnership, ownerOnlyReason }: MemberPanelProps) {
+export default function MemberPanel({ members, onInvite, onRemoveMember, onUpdateRole, onTransferOwnership, ownerOnlyReason, collaborationMode, onChangeCollaborationMode }: MemberPanelProps) {
   // Local state for the invite form — simple enough to live here
   const [inviteUserId, setInviteUserId] = useState('')
   const [inviteRole, setInviteRole] = useState<MemberRole>('VIEWER')
@@ -48,6 +51,26 @@ export default function MemberPanel({ members, onInvite, onRemoveMember, onUpdat
       <h3 className="text-sm font-semibold text-slate-700 uppercase tracking-wider">
         Members
       </h3>
+
+      {/* --- How editors work on this trip --- */}
+      {collaborationMode && onChangeCollaborationMode && (
+        <div className="space-y-2">
+          <p className="text-xs font-medium text-slate-600 uppercase tracking-wider">Editors</p>
+          <Gated reason={ownerOnlyReason} className="block">
+            <select
+              aria-label="How editors work on this trip"
+              value={collaborationMode}
+              onChange={(e) => onChangeCollaborationMode(e.target.value as CollaborationMode)}
+              disabled={!!ownerOnlyReason}
+              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-200 disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <option value="OPEN">Open: editors change the trip directly</option>
+              <option value="REVIEW">Review: editors suggest, only you change the trip</option>
+            </select>
+          </Gated>
+          <Separator />
+        </div>
+      )}
 
       {/* --- Confirmed members list --- */}
       <div className="space-y-3">

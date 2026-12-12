@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useParams, Link } from 'react-router-dom'
-import { Users, Map as MapIcon, ChevronLeft, ChevronRight, Calendar, MessageSquare } from 'lucide-react'
+import { Users, Map as MapIcon, ChevronLeft, ChevronRight, Calendar, MessageSquare, Lightbulb } from 'lucide-react'
 import { APIProvider } from '@vis.gl/react-google-maps'
 import { DragDropContext, Droppable, Draggable } from '@hello-pangea/dnd'
 import type { DropResult } from '@hello-pangea/dnd'
@@ -21,6 +21,7 @@ import VerticalSidebar from './components/VerticalSidebar'
 import AIChatPanel from './components/AIChatPanel'
 import Gated from './components/Gated'
 import EditModeSwitch from './components/EditModeSwitch'
+import SuggestionsPanel from './components/SuggestionsPanel'
 import ChangeBar from './components/ChangeBar'
 import { SuggestionRow, type ReviewContext } from './components/SuggestionTray'
 import { getPermissions } from './utils/permissions'
@@ -95,12 +96,14 @@ export default function ItineraryDetailPage() {
   const [openTray, setOpenTray] = useState<string | null>(null)
   
   const [isMembersOpen, setIsMembersOpen] = useState(false)
+  const [isSuggestionsOpen, setIsSuggestionsOpen] = useState(false)
   const [isTimelineOpen, setIsTimelineOpen] = useState(true)
   const [isMapOpen, setIsMapOpen] = useState(true)
   const [isChatOpen, setIsChatOpen] = useState(true)
 
-  const togglePanel = (panel: 'members' | 'timeline' | 'map' | 'chat') => {
+  const togglePanel = (panel: 'members' | 'suggestions' | 'timeline' | 'map' | 'chat') => {
     if (panel === 'members') setIsMembersOpen(!isMembersOpen)
+    if (panel === 'suggestions') setIsSuggestionsOpen(!isSuggestionsOpen)
     if (panel === 'timeline') setIsTimelineOpen(!isTimelineOpen)
     if (panel === 'map') setIsMapOpen(!isMapOpen)
     if (panel === 'chat') setIsChatOpen(!isChatOpen)
@@ -312,6 +315,15 @@ export default function ItineraryDetailPage() {
                 isActive: isMembersOpen
               },
               {
+                id: 'suggestions',
+                label: 'Suggestions',
+                icon: Lightbulb,
+                onClick: () => togglePanel('suggestions'),
+                isActive: isSuggestionsOpen,
+                // Those who can decide see how many are waiting
+                badge: perms.canEdit ? suggestions.filter((s) => s.status === 'PENDING').length : undefined
+              },
+              {
                 id: 'timeline',
                 label: 'Timeline',
                 icon: Calendar,
@@ -362,14 +374,41 @@ export default function ItineraryDetailPage() {
                         onUpdateRole={handleUpdateMemberRole}
                         onTransferOwnership={handleTransferOwnership}
                         ownerOnlyReason={perms.ownerReason}
+                        collaborationMode={displayItinerary.collaborationMode}
+                        onChangeCollaborationMode={(mode) => handleUpdateItinerary({ collaborationMode: mode })}
                       />
                     )}
                   </div>
                 </ResizablePanel>
             )}
 
+            {/* Handle before Suggestions */}
+            {isSuggestionsOpen && isMembersOpen && <ResizableHandle withHandle />}
+
+            {/* Suggestions: everything waiting, unsent, outdated and decided */}
+            {isSuggestionsOpen && (
+                <ResizablePanel
+                  defaultSize={22}
+                  minSize={15}
+                  className="bg-slate-50/50 flex flex-col"
+                >
+                  <div className="h-10 flex items-center justify-between px-3 border-b border-slate-200 bg-white shrink-0">
+                    <div className="flex items-center gap-2 text-sm font-semibold text-slate-700">
+                      <Lightbulb size={14} />
+                      Suggestions
+                    </div>
+                    <button onClick={() => togglePanel('suggestions')} className="text-slate-400 hover:text-slate-700 p-1 rounded hover:bg-slate-100 transition-colors">
+                      <ChevronLeft size={16} />
+                    </button>
+                  </div>
+                  <div className="flex-1 overflow-y-auto hide-scrollbar p-4">
+                    <SuggestionsPanel suggestions={suggestions} days={itinerary?.days ?? []} review={review} />
+                  </div>
+                </ResizablePanel>
+            )}
+
             {/* Handle before Timeline */}
-            {isTimelineOpen && isMembersOpen && <ResizableHandle withHandle />}
+            {isTimelineOpen && (isMembersOpen || isSuggestionsOpen) && <ResizableHandle withHandle />}
 
             {/* Middle Column: Day Timeline */}
             {isTimelineOpen && (
@@ -497,7 +536,7 @@ export default function ItineraryDetailPage() {
             )}
 
             {/* Handle before Map */}
-            {isMapOpen && (isMembersOpen || isTimelineOpen) && <ResizableHandle withHandle />}
+            {isMapOpen && (isMembersOpen || isSuggestionsOpen || isTimelineOpen) && <ResizableHandle withHandle />}
 
             {/* Right Column: Sticky Map */}
             {isMapOpen && (
@@ -524,7 +563,7 @@ export default function ItineraryDetailPage() {
             )}
 
             {/* Handle before Chat */}
-            {isChatOpen && (isMembersOpen || isTimelineOpen || isMapOpen) && <ResizableHandle withHandle />}
+            {isChatOpen && (isMembersOpen || isSuggestionsOpen || isTimelineOpen || isMapOpen) && <ResizableHandle withHandle />}
 
             {/* Far Right Column: AI Chat Panel */}
             {isChatOpen && (
@@ -543,7 +582,7 @@ export default function ItineraryDetailPage() {
                 </ResizablePanel>
             )}
 
-            {!isMembersOpen && !isTimelineOpen && !isMapOpen && !isChatOpen && (
+            {!isMembersOpen && !isSuggestionsOpen && !isTimelineOpen && !isMapOpen && !isChatOpen && (
               <div className="flex-1 h-full bg-slate-50 flex items-center justify-center">
                 <div className="text-center">
                   <MapIcon size={48} className="text-slate-300 mx-auto mb-4" />

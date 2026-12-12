@@ -450,6 +450,36 @@ describe('trip page', () => {
       expect(screen.getByText('Remove day')).toBeTruthy()
     })
 
+    it('lists everything in the Suggestions panel, grouped by day, with the count on its icon', async () => {
+      const user = await open(undefined, [
+        theirs('s-1', { content: { remove: true } }),
+        theirs('s-2', { kind: 'DAY_REMOVE', targetId: 'day-2', content: { remove: true } }),
+        theirs('s-3', { status: 'OUTDATED', mine: true, authorId: 'owner-1', content: { remove: true } }),
+        theirs('s-4', { status: 'ACCEPTED', targetId: 'b', resolvedBy: 'owner-1', content: { remove: true } }),
+      ])
+      expect(screen.queryByText('Waiting for a decision')).toBeNull()
+      expect(within(screen.getByTitle('Suggestions')).getByText('2')).toBeTruthy()
+      await user.click(screen.getByTitle('Suggestions'))
+      expect(screen.getByText('Waiting for a decision')).toBeTruthy()
+      expect(screen.getAllByText('Day 1').length).toBeGreaterThan(0)
+      expect(screen.getByText('Outdated')).toBeTruthy()
+      expect(screen.getByText(/outdated: what it changes was changed first/)).toBeTruthy()
+      expect(screen.getByText(/accepted · by owner-1/)).toBeTruthy()
+    })
+
+    it('decides from the Suggestions panel too', async () => {
+      const user = await open(undefined, [theirs('s-1', { content: { remove: true } })])
+      await user.click(screen.getByTitle('Suggestions'))
+      await user.click(screen.getByRole('button', { name: 'Accept suggestion' }))
+      await waitFor(() => expect(mock.post).toHaveBeenCalledWith('/itineraries/suggestions/s-1/accept'))
+    })
+
+    it('says so when there are none', async () => {
+      const user = await open()
+      await user.click(screen.getByTitle('Suggestions'))
+      expect(screen.getByText(/No suggestions yet/)).toBeTruthy()
+    })
+
     it('lets me withdraw my own sent suggestion', async () => {
       const user = await open(undefined, [theirs('s-1', { mine: true, authorId: 'owner-1', content: { remove: true } })])
       await user.click(screen.getByText('1 suggestion'))
@@ -507,6 +537,23 @@ describe('trip page', () => {
       expect(disabled(/Draft Mode/)).toBe(false)
       expect(disabled('Delete')).toBe(false)
       expect(screen.queryByTitle('Only the owner can do this')).toBeNull()
+    })
+
+    it('lets the owner choose how editors work, and sends it', async () => {
+      const user = await open()
+      await user.click(screen.getByTitle('Members'))
+      const choose = screen.getByLabelText('How editors work on this trip') as HTMLSelectElement
+      expect(choose.value).toBe('OPEN')
+      await user.selectOptions(choose, 'REVIEW')
+      await waitFor(() => expect(mock.put).toHaveBeenCalledWith('/itineraries/trip-1', { collaborationMode: 'REVIEW' }))
+    })
+
+    it('shows an editor the mode, but will not let them change it', async () => {
+      const user = await open(makeTrip({ role: 'EDITOR', collaborationMode: 'REVIEW' }))
+      await user.click(screen.getByTitle('Members'))
+      const choose = screen.getByLabelText('How editors work on this trip') as HTMLSelectElement
+      expect(choose.value).toBe('REVIEW')
+      expect(choose.disabled).toBe(true)
     })
 
     it('does not let a viewer drag a stop, and the server is never asked', async () => {
