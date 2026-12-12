@@ -6,7 +6,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import api from '@/services/api'
 import { apiError, serveTrip } from '@/test/apiMock'
 import { FakeEventSource, installFakeStream } from '@/test/fakeEventSource'
-import { makeTrip } from '@/test/fixtures'
+import { makeMembers, makeTrip } from '@/test/fixtures'
+import type { SuggestionResponse } from '@/types/suggestionTypes'
 import { itWithJava, javaEnum } from '@/test/javaContract'
 import ItineraryDetailPage from './ItineraryDetailPage'
 
@@ -51,8 +52,8 @@ beforeEach(() => {
   frames = installFakeStream()
 })
 
-async function open(trip?: ReturnType<typeof makeTrip>) {
-  if (trip) serveTrip(api, trip)
+async function open(trip?: ReturnType<typeof makeTrip>, suggestions?: SuggestionResponse[]) {
+  if (trip || suggestions) serveTrip(api, trip ?? makeTrip(), makeMembers(), suggestions)
   render(
     <MemoryRouter initialEntries={['/trips/trip-1']}>
       <Routes>
@@ -355,6 +356,116 @@ describe('trip page', () => {
       expect(saveButton()).toBeTruthy()
       await user.click(screen.getByRole('button', { name: 'Discard' }))
       expect(screen.queryByText(/only you can see/)).toBeNull()
+    })
+  })
+
+  describe('suggestions waiting for a decision', () => {
+    const theirs = (id: string, extra: Partial<SuggestionResponse>): SuggestionResponse => ({
+      id,
+      itineraryId: 'trip-1',
+      authorId: 'editor-1',
+      mine: false,
+      kind: 'STOP_CHANGE',
+      targetId: 'a',
+      status: 'PENDING',
+      content: { edit: { arrivalTime: '10:30', userNotes: 'Secret note', estimatedCost: 30 } },
+      hasUnsentChanges: false,
+      createdAt: '2026-12-11T10:00:00Z',
+      updatedAt: '2026-12-11T10:00:00Z',
+      sentAt: '2026-12-11T10:05:00Z',
+      resolvedAt: null,
+      resolvedBy: null,
+      ...extra,
+    })
+    const decide = (name: 'Accept suggestion' | 'Reject suggestion') => screen.getByRole('button', { name }) as HTMLButtonElement
+
+    it('shows a count on the stop, and opens it to what changes', async () => {
+      const user = await open(undefined, [theirs('s-1', {})])
+      expect(screen.getAllByText('1 suggestion')).toHaveLength(1)
+      expect(screen.queryByText('editor-1 · sent · waiting')).toBeNull()
+      await user.click(screen.getByText('1 suggestion'))
+      expect(screen.getByText('editor-1 · sent · waiting')).toBeTruthy()
+      expect(screen.getByText('Arrives 10:30')).toBeTruthy()
+      expect(screen.getByText('Cost $30.00')).toBeTruthy()
+      // Notes are never printed in the tray
+      expect(screen.getByText('+1 more')).toBeTruthy()
+      expect(screen.queryByText('Secret note')).toBeNull()
+    })
+
+    it('applies it with the check mark, after showing the hidden changes first', async () => {
+      const user = await open(undefined, [theirs('s-1', {})])
+      await user.click(screen.getByText('1 suggestion'))
+      await user.click(decide('Accept suggestion'))
+      expect(screen.getByText('Note edited')).toBeTruthy()
+      expect(mock.post).not.toHaveBeenCalledWith('/itineraries/suggestions/s-1/accept')
+      await user.click(decide('Accept suggestion'))
+      await waitFor(() => expect(mock.post).toHaveBeenCalledWith('/itineraries/suggestions/s-1/accept'))
+    })
+
+    it('rejects with the cross', async () => {
+      const user = await open(undefined, [theirs('s-1', { content: { remove: true } })])
+      await user.click(screen.getByText('1 suggestion'))
+      expect(screen.getByText('Remove stop')).toBeTruthy()
+      await user.click(decide('Reject suggestion'))
+      await waitFor(() => expect(mock.post).toHaveBeenCalledWith('/itineraries/suggestions/s-1/reject'))
+    })
+
+    it('turns the check mark and the cross off while a Draft is open', async () => {
+      const user = await open(undefined, [theirs('s-1', { content: { remove: true } })])
+      await user.click(screen.getByText('1 suggestion'))
+      await turnDraftModeOn(user)
+      expect(decide('Accept suggestion').disabled).toBe(true)
+      expect(decide('Reject suggestion').disabled).toBe(true)
+      expect(screen.getAllByTitle('Apply or discard your draft first').length).toBeGreaterThan(0)
+    })
+
+    it('turns them off for someone who may only suggest, with the reason', async () => {
+      const user = await open(makeTrip({ role: 'EDITOR', collaborationMode: 'REVIEW' }), [theirs('s-1', { content: { remove: true } })])
+      await user.click(screen.getByText('1 suggestion'))
+      expect(decide('Accept suggestion').disabled).toBe(true)
+      expect(screen.getAllByTitle('The owner reviews changes').length).toBeGreaterThan(0)
+    })
+
+    it('lists a suggested new stop on its day, and a suggested day below the days', async () => {
+      await open(undefined, [
+        theirs('s-1', {
+          kind: 'NEW_STOP',
+          targetId: 'day-2',
+          content: { googlePlaceId: 'p', stopType: 'RESTAURANT', placeName: 'Ramen Bar' },
+        }),
+        theirs('s-2', { kind: 'NEW_DAY', targetId: null, content: { scheduledDate: null, stops: [] } }),
+      ])
+      expect(screen.getByText('Add Ramen Bar')).toBeTruthy()
+      expect(screen.getByText('Suggested days')).toBeTruthy()
+      expect(screen.getByText('Add a day')).toBeTruthy()
+    })
+
+    it('counts a removed day on its header, and an unsent suggestion of someone else not at all', async () => {
+      const user = await open(undefined, [
+        theirs('s-1', { kind: 'DAY_REMOVE', targetId: 'day-2', content: { remove: true } }),
+        theirs('s-2', { status: 'UNSENT' }),
+      ])
+      expect(screen.getAllByText('1 suggestion')).toHaveLength(1)
+      await user.click(screen.getByText('1 suggestion'))
+      expect(screen.getByText('Remove day')).toBeTruthy()
+    })
+
+    it('lets me withdraw my own sent suggestion', async () => {
+      const user = await open(undefined, [theirs('s-1', { mine: true, authorId: 'owner-1', content: { remove: true } })])
+      await user.click(screen.getByText('1 suggestion'))
+      expect(screen.getByText('You · sent · waiting')).toBeTruthy()
+      await user.click(screen.getByRole('button', { name: 'Withdraw' }))
+      await waitFor(() => expect(mock.post).toHaveBeenCalledWith('/itineraries/suggestions/s-1/withdraw'))
+    })
+
+    it('tells the person when it went out of date, and reloads the trip', async () => {
+      const user = await open(undefined, [theirs('s-1', { content: { remove: true } })])
+      mock.post.mockRejectedValue(apiError('This suggestion is out of date'))
+      await user.click(screen.getByText('1 suggestion'))
+      mock.get.mockClear()
+      await user.click(decide('Accept suggestion'))
+      expect(await screen.findByText('This suggestion is out of date')).toBeTruthy()
+      expect(mock.get).toHaveBeenCalledWith('/itineraries/trip-1')
     })
   })
 

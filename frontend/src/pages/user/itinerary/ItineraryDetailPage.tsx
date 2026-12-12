@@ -22,7 +22,9 @@ import AIChatPanel from './components/AIChatPanel'
 import Gated from './components/Gated'
 import EditModeSwitch from './components/EditModeSwitch'
 import ChangeBar from './components/ChangeBar'
+import { SuggestionRow, type ReviewContext } from './components/SuggestionTray'
 import { getPermissions } from './utils/permissions'
+import { indexWaiting } from './utils/suggestionSummary'
 import { useAIChat } from './hooks/useAIChat'
 // ==================== Status badge styles (same as TripCard) ====================
 
@@ -59,6 +61,10 @@ export default function ItineraryDetailPage() {
     handleSendSuggestions,
     handleDiscardSuggestions,
     handleSuggestInstead,
+    suggestions,
+    decidingId,
+    handleDecideSuggestion,
+    handleWithdrawSuggestion,
     members,
     isLoading,
     error,
@@ -86,6 +92,7 @@ export default function ItineraryDetailPage() {
   const chat = useAIChat(id!, { onDraftReceived: dispatchDraftActions })
 
   const [activeTab, setActiveTab] = useState<string>('')
+  const [openTray, setOpenTray] = useState<string | null>(null)
   
   const [isMembersOpen, setIsMembersOpen] = useState(false)
   const [isTimelineOpen, setIsTimelineOpen] = useState(true)
@@ -182,6 +189,21 @@ export default function ItineraryDetailPage() {
   const draftModeReason = perms.editReason
     ?? (isSuggesting ? 'Draft Mode works while Editing' : null)
     ?? (isDraftMode && hasUnsavedChanges ? 'Apply or discard your changes to leave Draft Mode' : null)
+
+  // Sent suggestions waiting for a decision, and whether this person may decide
+  const review: ReviewContext = {
+    waiting: indexWaiting(suggestions),
+    days: displayItinerary.days,
+    decideReason: perms.editReason ?? (isDraftMode ? 'Apply or discard your draft first' : null),
+    busyId: decidingId,
+    openTray,
+    onToggleTray: (key) => setOpenTray((open) => (open === key ? null : key)),
+    onAccept: (id) => handleDecideSuggestion(id, 'accept'),
+    onReject: (id) => handleDecideSuggestion(id, 'reject'),
+    onWithdraw: handleWithdrawSuggestion,
+    ownOnBoard: isSuggesting,
+  }
+  const suggestedDays = review.waiting.newDays.filter((suggestion) => !(suggestion.mine && isSuggesting))
 
   return (
     <APIProvider apiKey={import.meta.env.VITE_GOOGLE_MAPS_API_KEY || ''}>
@@ -451,12 +473,21 @@ export default function ItineraryDetailPage() {
                                       }
                                       dragHandleProps={dragProvided.dragHandleProps}
                                       readOnlyReason={perms.editReason}
+                                      review={review}
                                     />
                                   </div>
                                 )}
                               </Draggable>
                             ))}
                             {provided.placeholder}
+                            {suggestedDays.length > 0 && (
+                              <div className="space-y-1.5">
+                                <p className="text-xs font-semibold uppercase tracking-wider text-violet-700">Suggested days</p>
+                                {suggestedDays.map((suggestion) => (
+                                  <SuggestionRow key={suggestion.id} suggestion={suggestion} review={review} />
+                                ))}
+                              </div>
+                            )}
                           </div>
                         )}
                       </Droppable>

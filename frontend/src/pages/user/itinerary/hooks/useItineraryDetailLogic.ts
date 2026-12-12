@@ -10,6 +10,8 @@ import {
   discardUnsentSuggestions,
   withdrawSuggestion,
   deleteSuggestion,
+  acceptSuggestion,
+  rejectSuggestion,
 } from '@/services/itinerary/suggestionService'
 import { applyDraftAction, renumberStops } from '../utils/draftReducer'
 import { getPermissions } from '../utils/permissions'
@@ -57,6 +59,8 @@ interface DetailState {
   /** Everyone's visible suggestions: all of mine, and the others' that were sent */
   suggestions: SuggestionResponse[]
   saveStatus: SaveStatus
+  /** The sent suggestion being accepted, rejected or withdrawn right now */
+  decidingId: string | null
   modifiedStops: Record<string, { isAiModified?: boolean; isUserModified?: boolean }>
   members: MemberListResponse | null
   isLoading: boolean
@@ -122,6 +126,7 @@ export function useItineraryDetailLogic(itineraryId: string) {
     editMode: readEditMode(itineraryId),
     suggestions: [],
     saveStatus: 'saved',
+    decidingId: null,
     modifiedStops: {},
     members: null,
     isLoading: true,
@@ -587,13 +592,17 @@ export function useItineraryDetailLogic(itineraryId: string) {
 
   const reloadSuggestions = async () => {
     const list = await listSuggestions(itineraryId)
-    setState((prev) => ({
-      ...prev,
-      suggestions: list,
-      draftItinerary: prev.itinerary ? deriveBoard(prev.itinerary, list) : prev.draftItinerary,
-      modifiedStops: {},
-      saveStatus: 'saved',
-    }))
+    setState((prev) =>
+      isSuggesting(prev)
+        ? {
+            ...prev,
+            suggestions: list,
+            draftItinerary: prev.itinerary ? deriveBoard(prev.itinerary, list) : prev.draftItinerary,
+            modifiedStops: {},
+            saveStatus: 'saved',
+          }
+        : { ...prev, suggestions: list },
+    )
   }
 
   /** Switch between changing the trip and suggesting changes. */
@@ -668,6 +677,35 @@ export function useItineraryDetailLogic(itineraryId: string) {
       }))
     }).catch(keepQueueAlive)
     return saveQueueRef.current
+  }
+
+  /**
+   * Accepts or rejects a sent suggestion. Accepting changes the trip, so everything is reloaded afterwards; if it
+   * went out of date meanwhile the server says so, and the reload shows the trip as it is now.
+   */
+  const handleDecideSuggestion = async (suggestionId: string, decision: 'accept' | 'reject') => {
+    setState((prev) => ({ ...prev, decidingId: suggestionId, error: null }))
+    let failure: string | null = null
+    try {
+      await (decision === 'accept' ? acceptSuggestion : rejectSuggestion)(suggestionId)
+    } catch (err: any) {
+      failure = err?.message ?? `Failed to ${decision} the suggestion.`
+    }
+    await fetchDetail() // clears the error banner, so the failure is shown after it
+    setState((prev) => ({ ...prev, decidingId: null, error: failure ?? prev.error }))
+  }
+
+  /** Takes one of my sent suggestions back: only I can see it again until I send it. */
+  const handleWithdrawSuggestion = async (suggestionId: string) => {
+    setState((prev) => ({ ...prev, decidingId: suggestionId, error: null }))
+    try {
+      await saveSuggestions()
+      await withdrawSuggestion(suggestionId)
+      await reloadSuggestions()
+    } catch (err: any) {
+      setState((prev) => ({ ...prev, error: err?.message ?? 'Failed to withdraw the suggestion.' }))
+    }
+    setState((prev) => ({ ...prev, decidingId: null }))
   }
 
   // What the board stands for right now: the colours on the cards and the count on the bar
@@ -764,6 +802,9 @@ export function useItineraryDetailLogic(itineraryId: string) {
     handleSendSuggestions,
     handleDiscardSuggestions,
     handleSuggestInstead,
+    decidingId: state.decidingId,
+    handleDecideSuggestion,
+    handleWithdrawSuggestion,
     members: state.members,
     isLoading: state.isLoading,
     error: state.error,

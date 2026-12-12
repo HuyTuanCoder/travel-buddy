@@ -7,6 +7,7 @@ import type { TripStopResponse, UpdateStopRequest } from '@/types/itineraryTypes
 import EditStopDialog from './EditStopDialog'
 import DestructiveConfirmModal from './DestructiveConfirmModal'
 import Gated from './Gated'
+import { SuggestionCount } from './SuggestionTray'
 
 // ==================== Props ====================
 
@@ -24,6 +25,10 @@ interface StopCardProps {
   readOnlyReason?: string | null
   /** My suggestion on this stop, shown in purple */
   suggestionMark?: 'new' | 'changed' | 'removed'
+  /** Sent suggestions waiting on this stop; the count opens their tray */
+  waitingCount?: number
+  isTrayOpen?: boolean
+  onToggleTray?: () => void
 }
 
 // ==================== Stop type badge colors ====================
@@ -37,7 +42,7 @@ const stopTypeStyles: Record<string, string> = {
 
 // ==================== Component ====================
 
-export default function StopCard({ stop, index, onUpdate, onRemove, onRestore, onHardRemove, isDraft, isDraftMode, isAiModified, readOnlyReason, suggestionMark }: StopCardProps) {
+export default function StopCard({ stop, index, onUpdate, onRemove, onRestore, onHardRemove, isDraft, isDraftMode, isAiModified, readOnlyReason, suggestionMark, waitingCount = 0, isTrayOpen = false, onToggleTray }: StopCardProps) {
   const [isEditOpen, setIsEditOpen] = useState(false)
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false)
   // Format time for display (HH:mm → "10:30 AM")
@@ -144,6 +149,9 @@ export default function StopCard({ stop, index, onUpdate, onRemove, onRestore, o
             <span className="text-emerald-600 font-medium">
               ${Number(stop.estimatedCost).toFixed(2)}
             </span>
+          )}
+          {waitingCount > 0 && onToggleTray && (
+            <SuggestionCount count={waitingCount} open={isTrayOpen} onClick={onToggleTray} />
           )}
         </div>
 
