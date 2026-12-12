@@ -32,4 +32,15 @@ public class GlobalExceptionHandler {
     // 409 Conflict is the exact HTTP standard for "this resource already exists"
     return new ResponseEntity<>(errorResponse, HttpStatus.CONFLICT);
   }
+
+  // 400, not 401: the person is signed in, and a 401 would make the app treat the session as expired
+  @ExceptionHandler(WrongPasswordException.class)
+  public ResponseEntity<Map<String, String>> handleWrongPassword(WrongPasswordException ex) {
+    Map<String, String> errorResponse = new HashMap<>();
+
+    errorResponse.put("error", "Bad Request");
+    errorResponse.put("message", ex.getMessage());
+
+    return new ResponseEntity<>(errorResponse, HttpStatus.BAD_REQUEST);
+  }
 }

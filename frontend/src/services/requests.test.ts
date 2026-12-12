@@ -5,7 +5,7 @@ import { makeTrip } from '@/test/fixtures'
 import { itWithJava, javaDto, javaEnum } from '@/test/javaContract'
 import { COLLABORATION_MODES, SUGGESTION_KINDS, SUGGESTION_STATUSES } from '@/types/suggestionTypes'
 import api from './api'
-import { loginUser, registerUser } from './authService'
+import { changePassword, loginUser, registerUser } from './authService'
 import { chatService } from './chatService'
 import * as itinerary from './itinerary/itineraryService'
 import * as members from './itinerary/memberService'
@@ -31,6 +31,7 @@ const body = { any: 'value' } as any
 const requests: [string, () => Promise<unknown>, string, string][] = [
   ['registerUser', () => registerUser(body), 'post', '/auth/register'],
   ['loginUser', () => loginUser(body), 'post', '/auth/login'],
+  ['changePassword', () => changePassword(body), 'put', '/auth/password'],
   ['createItinerary', () => itinerary.createItinerary(body), 'post', '/itineraries'],
   ['listItineraries', () => itinerary.listItineraries(), 'get', '/itineraries'],
   ['getItineraryDetail', () => itinerary.getItineraryDetail('t'), 'get', '/itineraries/t'],
