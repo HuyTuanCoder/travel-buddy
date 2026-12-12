@@ -9,6 +9,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import type { ItinerarySummaryResponse } from '@/types/itineraryTypes'
+import { countdownLabel, formatRange } from '../utils/tripDates'
 
 // ==================== Props ====================
 
@@ -38,12 +39,12 @@ const roleStyles: Record<string, string> = {
 export default function TripCard({ trip, onDelete }: TripCardProps) {
   const navigate = useNavigate()
 
-  // Format the creation date for display
-  const formattedDate = new Date(trip.createdAt).toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  })
+  // The trip's own dates when it has them; otherwise when it was created
+  const subtitle =
+    trip.startDate && trip.endDate
+      ? formatRange(trip.startDate, trip.endDate)
+      : new Date(trip.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+  const countdown = countdownLabel(trip)
 
   return (
     <Card
@@ -56,7 +57,10 @@ export default function TripCard({ trip, onDelete }: TripCardProps) {
           <h3 className="text-lg font-semibold text-slate-900 truncate">
             {trip.title}
           </h3>
-          <p className="text-xs text-slate-500">{formattedDate}</p>
+          <p className="text-xs text-slate-500 truncate">
+            {trip.destinationName && <span className="font-medium text-slate-600">{trip.destinationName} · </span>}
+            {subtitle}
+          </p>
         </div>
 
         {/* Actions dropdown — stops click propagation so card doesn't navigate */}
@@ -103,6 +107,13 @@ export default function TripCard({ trip, onDelete }: TripCardProps) {
           >
             {trip.role.toLowerCase()}
           </Badge>
+
+          {/* How soon, or how far in */}
+          {countdown && (
+            <Badge variant="outline" className="border-blue-200 bg-white text-blue-700">
+              {countdown}
+            </Badge>
+          )}
 
           {/* Timezone chip */}
           <span className="ml-auto text-xs text-slate-400 hidden sm:inline">

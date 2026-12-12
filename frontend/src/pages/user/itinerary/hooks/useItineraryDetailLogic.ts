@@ -16,6 +16,7 @@ import {
 } from '@/services/itinerary/suggestionService'
 import { applyDraftAction, renumberStops } from '../utils/draftReducer'
 import { getPermissions } from '../utils/permissions'
+import type { DatesSaveResult } from '../utils/tripDates'
 import {
   boardMarks,
   countUnsent,
@@ -204,6 +205,19 @@ export function useItineraryDetailLogic(itineraryId: string) {
         ...prev,
         error: err?.message ?? 'Failed to update trip.',
       }))
+    }
+  }
+
+  // Change where and when. The caller needs to know about a 409 (days with stops) to ask first, so this
+  // reports the outcome instead of putting it in the page's error banner.
+  const handleUpdateDates = async (payload: UpdateItineraryRequest): Promise<DatesSaveResult> => {
+    try {
+      await updateItinerary(itineraryId, payload)
+      await fetchDetail() // The days changed with the dates
+      return { kind: 'saved' }
+    } catch (err: any) {
+      if (Array.isArray(err?.daysWithStops)) return { kind: 'needs-confirmation', dayNumbers: err.daysWithStops }
+      return { kind: 'failed', message: err?.message ?? 'Could not change the dates.' }
     }
   }
 
@@ -818,6 +832,7 @@ export function useItineraryDetailLogic(itineraryId: string) {
 
     // Itinerary actions
     handleUpdateItinerary,
+    handleUpdateDates,
     handleDeleteItinerary,
 
     // Day actions

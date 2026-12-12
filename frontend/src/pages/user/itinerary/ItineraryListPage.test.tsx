@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -6,6 +6,16 @@ import api from '@/services/api'
 import { apiError } from '@/test/apiMock'
 import ItineraryListPage from './ItineraryListPage'
 
+// The create dialog's place search needs Google Maps, which does not load in jsdom.
+vi.mock('@vis.gl/react-google-maps', () => ({
+  APIProvider: ({ children }: { children: React.ReactNode }) => children,
+  useMapsLibrary: () => null,
+}))
+vi.mock('@/components/ui/LocationSearchInput', () => ({
+  default: ({ onPlaceSelected }: { onPlaceSelected: (id: string, name: string) => void }) => (
+    <button type="button" onClick={() => onPlaceSelected('place-kyoto', 'Kyoto')}>pick place</button>
+  ),
+}))
 vi.mock('@/services/api', () => ({ default: { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() } }))
 
 const mock = vi.mocked(api)
@@ -101,6 +111,46 @@ describe('trip list', () => {
     expect(await screen.findByText('trip page')).toBeTruthy()
   })
 
+  it('creates a trip with a destination and dates', async () => {
+    const user = await open()
+    await user.click(screen.getByRole('button', { name: '+ New trip' }))
+    await user.type(screen.getByLabelText('Trip name'), 'Kyoto autumn')
+    await user.click(screen.getByText('pick place'))
+    fireEvent.change(screen.getByLabelText('Start date'), { target: { value: '2026-11-12' } })
+    // Picking a start date fills in a one-day trip, which shows the day count
+    expect(screen.getByText(/^1 day,/)).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('End date'), { target: { value: '2026-11-16' } })
+    expect(screen.getByText(/^5 days,/)).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Create trip' }))
+    expect(mock.post).toHaveBeenCalledWith('/itineraries', {
+      title: 'Kyoto autumn',
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      destinationName: 'Kyoto',
+      destinationPlaceId: 'place-kyoto',
+      startDate: '2026-11-12',
+      endDate: '2026-11-16',
+    })
+  })
+
+  it('will not create a trip whose range the server would refuse', async () => {
+    const user = await open()
+    await user.click(screen.getByRole('button', { name: '+ New trip' }))
+    await user.type(screen.getByLabelText('Trip name'), 'Long one')
+    fireEvent.change(screen.getByLabelText('Start date'), { target: { value: '2026-01-01' } })
+    fireEvent.change(screen.getByLabelText('End date'), { target: { value: '2026-03-02' } })
+    expect(screen.getByRole('alert').textContent).toMatch(/at most 60 days/)
+    expect((screen.getByRole('button', { name: 'Create trip' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('lets go of the picked destination', async () => {
+    const user = await open()
+    await user.click(screen.getByRole('button', { name: '+ New trip' }))
+    await user.click(screen.getByText('pick place'))
+    expect(screen.getByText(/Selected: Kyoto/)).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Clear destination' }))
+    expect(screen.queryByText(/Selected:/)).toBeNull()
+  })
+
   it('shows why creating failed', async () => {
     mock.post.mockRejectedValue(apiError('Title taken'))
     const user = await open()
@@ -185,5 +235,32 @@ describe('trip list', () => {
     )
     await open()
     expect(screen.getByText('Server down')).toBeTruthy()
+  })
+})
+
+describe('trip dates on the list', () => {
+  const dated = (id: string, startDate: string | null, endDate: string | null, extra: object = {}) => ({
+    ...summary(id, 'OWNER'),
+    destinationName: 'Kyoto',
+    destinationPlaceId: 'place-kyoto',
+    startDate,
+    endDate,
+    ...extra,
+  })
+
+  it('shows the destination, the range and a countdown, soonest trip first, undated last', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-11-02T12:00:00Z') })
+    try {
+      serveLists([summary('none', 'OWNER'), dated('later', '2026-12-01', '2026-12-03', { timezone: 'UTC' }), dated('soon', '2026-11-12', '2026-11-16', { timezone: 'UTC' })])
+      await open()
+      const titles = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)
+      expect(titles).toEqual(['Trip soon', 'Trip later', 'Trip none'])
+      const soon = screen.getByText('Trip soon').closest('[data-slot="card"]') as HTMLElement
+      expect(within(soon).getByText(/Kyoto/)).toBeTruthy()
+      expect(within(soon).getByText(/12–16 Nov 2026/)).toBeTruthy()
+      expect(within(soon).getByText('In 10 days')).toBeTruthy()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

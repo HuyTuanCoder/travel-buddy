@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
@@ -280,6 +280,83 @@ describe('trip page', () => {
     expect(screen.queryByText('Add a stop')).toBeNull()
   })
 
+  describe('trip dates', () => {
+    const dated = (extra: object = {}) =>
+      makeTrip({ destinationName: 'Tokyo', destinationPlaceId: 'place-tokyo', startDate: '2026-12-20', endDate: '2026-12-21', ...extra })
+
+    it('shows the destination and range in the header', async () => {
+      await open(dated())
+      expect(screen.getByText('Tokyo ·')).toBeTruthy()
+      expect(screen.getByText('20–21 Dec 2026 ·')).toBeTruthy()
+    })
+
+    it('changes the dates, sending only what changed, and reloads the days', async () => {
+      const user = await open(dated())
+      await user.click(screen.getByRole('button', { name: 'Edit dates' }))
+      fireEvent.change(screen.getByLabelText('End date'), { target: { value: '2026-12-23' } })
+      await user.click(screen.getByRole('button', { name: 'Save' }))
+      expect(mock.put).toHaveBeenCalledWith('/itineraries/trip-1', { startDate: '2026-12-20', endDate: '2026-12-23' })
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'Save' })).toBeNull())
+    })
+
+    it('adds dates to a trip that has none', async () => {
+      const user = await open()
+      await user.click(screen.getByRole('button', { name: 'Add dates' }))
+      expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true)
+      fireEvent.change(screen.getByLabelText('Start date'), { target: { value: '2026-12-20' } })
+      await user.click(screen.getByRole('button', { name: 'Save' }))
+      expect(mock.put).toHaveBeenCalledWith('/itineraries/trip-1', { startDate: '2026-12-20', endDate: '2026-12-20' })
+    })
+
+    it('names the days with stops before shortening, and only then removes them', async () => {
+      mock.put.mockRejectedValueOnce({ response: { data: { message: 'Has stops', daysWithStops: [2] } } })
+      const user = await open(dated())
+      await user.click(screen.getByRole('button', { name: 'Edit dates' }))
+      fireEvent.change(screen.getByLabelText('End date'), { target: { value: '2026-12-20' } })
+      await user.click(screen.getByRole('button', { name: 'Save' }))
+
+      expect(await screen.findByRole('heading', { name: 'Remove Day 2?' })).toBeTruthy()
+      expect(mock.put).toHaveBeenLastCalledWith('/itineraries/trip-1', { startDate: '2026-12-20', endDate: '2026-12-20' })
+
+      await user.click(screen.getByRole('button', { name: 'Remove days and save' }))
+      expect(mock.put).toHaveBeenLastCalledWith('/itineraries/trip-1', {
+        startDate: '2026-12-20',
+        endDate: '2026-12-20',
+        confirmRemoveDays: true,
+      })
+      await waitFor(() => expect(screen.queryByRole('heading', { name: 'Remove Day 2?' })).toBeNull())
+    })
+
+    it('goes back from the confirmation without changing anything', async () => {
+      mock.put.mockRejectedValueOnce({ response: { data: { message: 'Has stops', daysWithStops: [1, 2] } } })
+      const user = await open(dated())
+      await user.click(screen.getByRole('button', { name: 'Edit dates' }))
+      fireEvent.change(screen.getByLabelText('End date'), { target: { value: '2026-12-20' } })
+      await user.click(screen.getByRole('button', { name: 'Save' }))
+      expect(await screen.findByRole('heading', { name: 'Remove Day 1 and Day 2?' })).toBeTruthy()
+      await user.click(screen.getByRole('button', { name: 'Back' }))
+      expect(screen.getByLabelText('End date')).toBeTruthy()
+      expect(mock.put).toHaveBeenCalledTimes(1)
+    })
+
+    it('shows why the dates could not be changed, and keeps the form open', async () => {
+      mock.put.mockRejectedValueOnce(apiError('A trip can be at most 60 days long'))
+      const user = await open(dated())
+      await user.click(screen.getByRole('button', { name: 'Edit dates' }))
+      fireEvent.change(screen.getByLabelText('End date'), { target: { value: '2026-12-22' } })
+      await user.click(screen.getByRole('button', { name: 'Save' }))
+      expect(await screen.findByText('A trip can be at most 60 days long')).toBeTruthy()
+      expect(screen.getByLabelText('End date')).toBeTruthy()
+    })
+
+    it('is owner only, and says so', async () => {
+      await open(dated({ role: 'EDITOR' }))
+      const button = screen.getByRole('button', { name: 'Edit dates' }) as HTMLButtonElement
+      expect(button.disabled).toBe(true)
+      expect(button.closest('[title]')?.getAttribute('title')).toBe('Only the owner can do this')
+    })
+  })
+
   describe('editing and suggesting', () => {
     /** The server saves each suggestion as sent and gives it an id. */
     const acceptSuggestions = () =>
@@ -513,7 +590,7 @@ describe('trip page', () => {
       expect(screen.getAllByTitle("Viewers can't edit").length).toBeGreaterThan(3)
       expect(screen.getByTitle("Viewers can't use the AI assistant")).toBeTruthy()
       expect(disabled('Delete')).toBe(true)
-      expect(screen.getByTitle('Only the owner can do this')).toBeTruthy()
+      expect(screen.getAllByTitle('Only the owner can do this').length).toBeGreaterThan(0)
     })
 
     it('keeps an editor out of direct changes while the owner reviews them', async () => {

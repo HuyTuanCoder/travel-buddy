@@ -136,6 +136,17 @@ describe('requests match the Java classes that receive them', () => {
     expect(javaDto('InviteRequest').fields).toEqual(['inviteeUserId', 'inviteeEmail', 'role'])
   })
 
+  itWithJava('sends the destination and date fields the server reads, and gets them back', () => {
+    const where = ['destinationName', 'destinationPlaceId', 'startDate', 'endDate']
+    expect(javaDto('CreateItineraryRequest').fields).toEqual(expect.arrayContaining(where))
+    expect(javaDto('UpdateItineraryRequest').fields).toEqual(expect.arrayContaining([...where, 'confirmRemoveDays']))
+    for (const response of ['ItineraryResponse', 'ItinerarySummaryResponse', 'ItineraryDetailResponse']) {
+      expect(javaDto(response).fields).toEqual(expect.arrayContaining(where))
+    }
+    // Dates are optional: only the title and timezone are required to create a trip
+    expect(javaDto('CreateItineraryRequest').required).toEqual(['title', 'timezone'])
+  })
+
   // The AI's add tool also allows UNKNOWN (ai-agent-fastapi/src/agent/tools/draft.py).
   itWithJava('[Bug #27] every stop type the AI may send can be saved', () => {
     const draft: any = makeTrip()

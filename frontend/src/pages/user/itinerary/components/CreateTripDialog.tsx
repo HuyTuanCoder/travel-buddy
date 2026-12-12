@@ -1,4 +1,5 @@
 import React from 'react'
+import { APIProvider } from '@vis.gl/react-google-maps'
 import {
   Dialog,
   DialogContent,
@@ -16,6 +17,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import DestinationAndDatesFields, { type DestinationAndDatesValue } from './DestinationAndDatesFields'
+import { rangeProblem } from '../utils/tripDates'
 
 const COMMON_TIMEZONES = [
   'America/New_York',
@@ -40,8 +43,8 @@ const COMMON_TIMEZONES = [
 interface CreateTripDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
-  form: { title: string; timezone: string }
-  onFieldChange: (field: 'title' | 'timezone', value: string) => void
+  form: { title: string; timezone: string } & DestinationAndDatesValue
+  onFieldsChange: (patch: Partial<{ title: string; timezone: string } & DestinationAndDatesValue>) => void
   onSubmit: (event: React.FormEvent<HTMLFormElement>) => void
   isSubmitting: boolean
 }
@@ -52,17 +55,19 @@ export default function CreateTripDialog({
   open,
   onOpenChange,
   form,
-  onFieldChange,
+  onFieldsChange,
   onSubmit,
   isSubmitting,
 }: CreateTripDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
+        {/* The place search needs Google Maps; it loads when the dialog opens, not with the page */}
+        <APIProvider apiKey={import.meta.env.VITE_GOOGLE_MAPS_API_KEY || ''}>
         <DialogHeader>
           <DialogTitle>Create a new trip</DialogTitle>
           <DialogDescription>
-            Give your trip a name and we'll set up everything for you.
+            Name your trip. Add where and when now, or later.
           </DialogDescription>
         </DialogHeader>
 
@@ -74,19 +79,19 @@ export default function CreateTripDialog({
               id="trip-title"
               placeholder="Weekend in Tokyo"
               value={form.title}
-              onChange={(e) => onFieldChange('title', e.target.value)}
+              onChange={(e) => onFieldsChange({ title: e.target.value })}
               required
               autoFocus
             />
           </div>
 
-
+          <DestinationAndDatesFields value={form} onChange={onFieldsChange} idPrefix="create-trip" />
 
           <div className="space-y-2">
             <Label htmlFor="trip-timezone">Destination Timezone</Label>
             <Select
               value={form.timezone}
-              onValueChange={(val) => onFieldChange('timezone', val)}
+              onValueChange={(val) => onFieldsChange({ timezone: val })}
             >
               <SelectTrigger id="trip-timezone">
                 <SelectValue placeholder="Select a timezone" />
@@ -113,11 +118,12 @@ export default function CreateTripDialog({
             >
               Cancel
             </Button>
-            <Button type="submit" disabled={isSubmitting}>
+            <Button type="submit" disabled={isSubmitting || !!rangeProblem(form.startDate, form.endDate)}>
               {isSubmitting ? 'Creating...' : 'Create trip'}
             </Button>
           </div>
         </form>
+        </APIProvider>
       </DialogContent>
     </Dialog>
   )

@@ -11,6 +11,7 @@ import type {
   CreateItineraryRequest,
   PendingInvitationResponse,
 } from '@/types/itineraryTypes'
+import { sortByStartDate } from '../utils/tripDates'
 
 // ==================== State shape ====================
 
@@ -23,7 +24,20 @@ interface ItineraryListState {
 interface CreateTripForm {
   title: string
   timezone: string
+  destinationName: string
+  destinationPlaceId: string
+  startDate: string
+  endDate: string
 }
+
+const emptyCreateForm = (): CreateTripForm => ({
+  title: '',
+  timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, // auto-detect user timezone
+  destinationName: '',
+  destinationPlaceId: '',
+  startDate: '',
+  endDate: '',
+})
 
 // ==================== Hook ====================
 
@@ -37,10 +51,7 @@ export function useItineraryListLogic() {
 
   // --- Create trip dialog state ---
   const [isCreateOpen, setIsCreateOpen] = useState(false)
-  const [createForm, setCreateForm] = useState<CreateTripForm>({
-    title: '',
-    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, // auto-detect user timezone
-  })
+  const [createForm, setCreateForm] = useState<CreateTripForm>(emptyCreateForm)
   const [isCreating, setIsCreating] = useState(false)
 
   // --- Invitation inbox ---
@@ -54,7 +65,7 @@ export function useItineraryListLogic() {
     setState((prev) => ({ ...prev, isLoading: true, error: null }))
     try {
       const trips = await listItineraries()
-      setState({ trips, isLoading: false, error: null })
+      setState({ trips: sortByStartDate(trips), isLoading: false, error: null })
     } catch (err: any) {
       setState((prev) => ({
         ...prev,
@@ -97,11 +108,8 @@ export function useItineraryListLogic() {
   }
 
   // --- Create a new trip ---
-  const updateCreateField = (
-    field: keyof CreateTripForm,
-    value: string,
-  ) => {
-    setCreateForm((prev) => ({ ...prev, [field]: value }))
+  const updateCreateFields = (patch: Partial<CreateTripForm>) => {
+    setCreateForm((prev) => ({ ...prev, ...patch }))
   }
 
   const handleCreate = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -109,17 +117,21 @@ export function useItineraryListLogic() {
     setIsCreating(true)
 
     try {
+      // Where and when are optional; each pair goes together or not at all
       const payload: CreateItineraryRequest = {
         title: createForm.title,
         timezone: createForm.timezone,
+        ...(createForm.destinationName && createForm.destinationPlaceId
+          ? { destinationName: createForm.destinationName, destinationPlaceId: createForm.destinationPlaceId }
+          : {}),
+        ...(createForm.startDate && createForm.endDate
+          ? { startDate: createForm.startDate, endDate: createForm.endDate }
+          : {}),
       }
       const created = await createItinerary(payload)
 
       // Reset form and close dialog
-      setCreateForm({
-        title: '',
-        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-      })
+      setCreateForm(emptyCreateForm())
       setIsCreateOpen(false)
 
       // Navigate to the newly created trip
@@ -161,7 +173,7 @@ export function useItineraryListLogic() {
     isCreateOpen,
     setIsCreateOpen,
     createForm,
-    updateCreateField,
+    updateCreateFields,
     handleCreate,
     isCreating,
 

@@ -15,7 +15,7 @@ export default function ItineraryListPage() {
     isCreateOpen,
     setIsCreateOpen,
     createForm,
-    updateCreateField,
+    updateCreateFields,
     handleCreate,
     isCreating,
     handleDelete,
@@ -104,7 +104,7 @@ export default function ItineraryListPage() {
         open={isCreateOpen}
         onOpenChange={setIsCreateOpen}
         form={createForm}
-        onFieldChange={updateCreateField}
+        onFieldsChange={updateCreateFields}
         onSubmit={handleCreate}
         isSubmitting={isCreating}
       />
