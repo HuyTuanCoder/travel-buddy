@@ -160,6 +160,7 @@ services:
       SPRING_DATASOURCE_USERNAME: ${EXPENSE_DB_USER}
       SPRING_DATASOURCE_PASSWORD: ${EXPENSE_DB_PASSWORD}
       SERVER_PORT: 8003
+      ITINERARY_SERVICE_URL: http://itinerary-service:8004
       JAVA_OPTS: "-Xmx256m -Xms256m"
     
     networks:

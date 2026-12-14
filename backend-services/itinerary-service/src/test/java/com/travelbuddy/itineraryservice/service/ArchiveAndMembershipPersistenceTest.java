@@ -27,12 +27,12 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 /**
  * Archiving is a personal flag on the member row: it hides a trip from one person's list and touches nothing
- * else.
+ * else. The membership lookup is what expense-service uses to decide who may see a trip's money.
  */
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Import({ItineraryService.class, TimelineService.class, ItineraryMapper.class, AccessGuard.class})
-class ArchivePersistenceTest {
+class ArchiveAndMembershipPersistenceTest {
 
   private static final String OWNER = "owner-1";
   private static final String VIEWER = "viewer-1";
@@ -112,5 +112,16 @@ class ArchivePersistenceTest {
     assertThrows(AccessDeniedException.class, () -> itineraryService.setArchived(tripId, STRANGER, true));
     assertThrows(ItineraryNotFoundException.class,
         () -> itineraryService.setArchived(UUID.randomUUID(), OWNER, true));
+  }
+
+  @Test
+  void membershipAnswersTheRoleOrRefuses() {
+    UUID tripId = createTripWithViewer();
+
+    assertEquals(MemberRole.OWNER, itineraryService.membershipRole(tripId, OWNER));
+    assertEquals(MemberRole.VIEWER, itineraryService.membershipRole(tripId, VIEWER));
+    assertThrows(AccessDeniedException.class, () -> itineraryService.membershipRole(tripId, STRANGER));
+    assertThrows(ItineraryNotFoundException.class,
+        () -> itineraryService.membershipRole(UUID.randomUUID(), OWNER));
   }
 }

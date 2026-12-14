@@ -80,6 +80,16 @@ public class ItineraryController {
     return ResponseEntity.noContent().build();
   }
 
+  // GET /itineraries/{id}/membership — the caller's role, for services that must check access (expense-service)
+  @GetMapping("/{id}/membership")
+  public ResponseEntity<MembershipResponse> membership(
+      @PathVariable UUID id,
+      @RequestHeader("X-User-Id") String userId) {
+
+    log.info("[Controller] GET /itineraries/{}/membership | userId={}", id, userId);
+    return ResponseEntity.ok(new MembershipResponse(itineraryService.membershipRole(id, userId)));
+  }
+
   // POST /itineraries/{id}/batch-update — Reconcile the full itinerary draft (Co-Drafting)
   @PostMapping("/{id}/batch-update")
   public ResponseEntity<ItineraryDetailResponse> batchUpdateItinerary(

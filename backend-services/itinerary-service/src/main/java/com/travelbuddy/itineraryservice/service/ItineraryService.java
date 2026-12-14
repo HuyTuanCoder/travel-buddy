@@ -178,6 +178,15 @@ public class ItineraryService {
     }
   }
 
+  // ==================== GET /itineraries/{id}/membership ====================
+
+  // The caller's role on this trip: 404 if the trip is missing, 403 if the caller is not a member.
+  // Other services ask this instead of reading the itinerary schema.
+  public MemberRole membershipRole(UUID itineraryId, String userId) {
+    accessGuard.verifyItineraryExists(itineraryId);
+    return accessGuard.verifyMembership(itineraryId, userId).getRole();
+  }
+
   // ==================== PUT /itineraries/{id} ====================
 
   @Transactional
