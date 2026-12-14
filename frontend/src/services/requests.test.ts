@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import type { AxiosRequestConfig } from 'axios'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { applyDraftAction } from '@/pages/user/itinerary/utils/draftReducer'
@@ -8,6 +10,7 @@ import api from './api'
 import { changePassword, loginUser, registerUser } from './authService'
 import { chatService } from './chatService'
 import * as expenses from './expenseService'
+import * as destinations from './itinerary/destinationService'
 import * as itinerary from './itinerary/itineraryService'
 import * as members from './itinerary/memberService'
 import { getMyProfile } from './userService'
@@ -44,6 +47,7 @@ const requests: [string, () => Promise<unknown>, string, string][] = [
   ['addExpense', () => expenses.addExpense('t', body as any), 'post', '/expenses/trips/t/items'],
   ['updateExpense', () => expenses.updateExpense('t', 'e', body as any), 'put', '/expenses/trips/t/items/e'],
   ['deleteExpense', () => expenses.deleteExpense('t', 'e'), 'delete', '/expenses/trips/t/items/e'],
+  ['listDestinations', () => destinations.listDestinations(), 'get', '/itineraries/destinations'],
   ['getMembers', () => members.getMembers('t'), 'get', '/itineraries/t/members'],
   ['inviteMember', () => members.inviteMember('t', body), 'post', '/itineraries/t/invitations'],
   ['listPendingInvitations', () => members.listPendingInvitations(), 'get', '/itineraries/invitations/pending'],
@@ -159,6 +163,15 @@ describe('requests match the Java classes that receive them', () => {
     for (const response of ['ItinerarySummaryResponse', 'ItineraryDetailResponse']) {
       expect(javaDto(response).fields).toContain('archived')
     }
+  })
+
+  itWithJava('reads the destination fields the server sends', () => {
+    const text = readFileSync(
+      resolve(process.cwd(), '../backend-services/itinerary-service/src/main/java/com/travelbuddy/itineraryservice/dto/DestinationResponse.java'),
+      'utf8',
+    )
+    expect(text).toMatch(/record DestinationResponse\(\s*String placeId,\s*String name,\s*String country,\s*Double latitude,\s*Double longitude,\s*List<Trip> trips\)/)
+    expect(text).toMatch(/record Trip\(UUID id, String title, ItineraryStatus status, LocalDate startDate, LocalDate endDate\)/)
   })
 
   itWithExpenseJava('reads and sends the expense fields the server uses', () => {

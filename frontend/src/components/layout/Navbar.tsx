@@ -33,6 +33,9 @@ export default function Navbar() {
               <Link to="/trips" className="hover:text-slate-900 transition-colors">
                 Dashboards
               </Link>
+              <Link to="/world" className="hover:text-slate-900 transition-colors">
+                My world
+              </Link>
             </nav>
           )}
         </div>

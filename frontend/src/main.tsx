@@ -10,6 +10,7 @@ import RegisterPage from '@/pages/auth/RegisterPage.tsx'
 import UserProfilePage from '@/pages/user/profile/UserProfilePage'
 import ItineraryListPage from '@/pages/user/itinerary/ItineraryListPage'
 import ItineraryDetailPage from '@/pages/user/itinerary/ItineraryDetailPage'
+import WorldPage from '@/pages/user/world/WorldPage'
 
 // Route Protection Setup
 import ProtectedRoute from '@/components/ProtectedRoute.tsx'
@@ -43,6 +44,10 @@ const router = createBrowserRouter([
           {
             path: '/trips',
             element: <ItineraryListPage />,
+          },
+          {
+            path: '/world',
+            element: <WorldPage />,
           },
           {
             path: '/trips/:id',
