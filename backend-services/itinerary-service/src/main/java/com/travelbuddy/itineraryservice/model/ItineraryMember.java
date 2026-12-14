@@ -30,6 +30,10 @@ public class ItineraryMember {
   @Column(name = "joined_at", nullable = false, updatable = false)
   private Instant joinedAt;
 
+  // Set when this member hides the trip from their own list; null while it is active. Personal, never shared.
+  @Column(name = "archived_at")
+  private Instant archivedAt;
+
   @PrePersist
   protected void onCreate() {
     joinedAt = Instant.now();
@@ -67,6 +71,14 @@ public class ItineraryMember {
 
   public void setRole(MemberRole role) {
     this.role = role;
+  }
+
+  public Instant getArchivedAt() {
+    return archivedAt;
+  }
+
+  public void setArchivedAt(Instant archivedAt) {
+    this.archivedAt = archivedAt;
   }
 
   public Instant getJoinedAt() {

@@ -4,6 +4,7 @@ import {
   createItinerary,
   listItineraries,
   deleteItinerary,
+  setItineraryArchived,
 } from '@/services/itinerary/itineraryService'
 import { listPendingInvitations, respondToInvitation } from '@/services/itinerary/memberService'
 import type {
@@ -12,6 +13,7 @@ import type {
   PendingInvitationResponse,
 } from '@/types/itineraryTypes'
 import { sortByStartDate } from '../utils/tripDates'
+import { countByTab, destinationChips, filterTrips, type TripTab } from '../utils/tripFilters'
 
 // ==================== State shape ====================
 
@@ -53,6 +55,11 @@ export function useItineraryListLogic() {
   const [isCreateOpen, setIsCreateOpen] = useState(false)
   const [createForm, setCreateForm] = useState<CreateTripForm>(emptyCreateForm)
   const [isCreating, setIsCreating] = useState(false)
+
+  // --- Which trips show: Active or Archived, a search, a destination chip (not kept across reloads) ---
+  const [tab, setTab] = useState<TripTab>('active')
+  const [query, setQuery] = useState('')
+  const [destination, setDestination] = useState('')
 
   // --- Invitation inbox ---
   const [invitations, setInvitations] = useState<PendingInvitationResponse[]>([])
@@ -146,6 +153,38 @@ export function useItineraryListLogic() {
     }
   }
 
+  // --- Hide or restore a trip in my own list. Optimistic; put back if the server refuses. ---
+  const handleArchive = async (itineraryId: string, archived: boolean) => {
+    const mark = (value: boolean) =>
+      setState((prev) => ({
+        ...prev,
+        trips: prev.trips.map((t) => (t.id === itineraryId ? { ...t, archived: value } : t)),
+      }))
+    mark(archived)
+    try {
+      await setItineraryArchived(itineraryId, archived)
+    } catch (err: any) {
+      mark(!archived)
+      setState((prev) => ({
+        ...prev,
+        error: err?.message ?? (archived ? 'Could not archive the trip.' : 'Could not restore the trip.'),
+      }))
+    }
+  }
+
+  // Changing tab drops the destination chip: the chips belong to the tab
+  const changeTab = (next: TripTab) => {
+    setTab(next)
+    setDestination('')
+  }
+
+  const clearFilters = () => {
+    setQuery('')
+    setDestination('')
+  }
+
+  const visibleTrips = filterTrips(state.trips, { tab, query, destination })
+
   // --- Delete a trip (owner only) ---
   const handleDelete = async (itineraryId: string) => {
     try {
@@ -166,6 +205,17 @@ export function useItineraryListLogic() {
   return {
     // List state
     trips: state.trips,
+    visibleTrips,
+    tabCounts: countByTab(state.trips),
+    chips: destinationChips(state.trips, tab),
+    tab,
+    changeTab,
+    query,
+    setQuery,
+    destination,
+    setDestination,
+    clearFilters,
+    handleArchive,
     isLoading: state.isLoading,
     error: state.error,
 

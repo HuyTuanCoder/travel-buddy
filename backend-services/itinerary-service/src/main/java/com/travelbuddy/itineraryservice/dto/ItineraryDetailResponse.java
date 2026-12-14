@@ -27,6 +27,8 @@ public class ItineraryDetailResponse {
   private CollaborationMode collaborationMode;
   // The caller's own role on this trip, so the UI can grey out what they cannot do
   private MemberRole role;
+  // True when the caller has hidden this trip from their own list
+  private boolean archived;
   private Instant createdAt;
   private Instant updatedAt;
   private List<ItineraryMemberResponse> members;
@@ -48,6 +50,9 @@ public class ItineraryDetailResponse {
 
   public CollaborationMode getCollaborationMode() { return collaborationMode; }
   public void setCollaborationMode(CollaborationMode collaborationMode) { this.collaborationMode = collaborationMode; }
+  public boolean isArchived() { return archived; }
+  public void setArchived(boolean archived) { this.archived = archived; }
+
   public MemberRole getRole() { return role; }
   public void setRole(MemberRole role) { this.role = role; }
   public String getDestinationName() { return destinationName; }

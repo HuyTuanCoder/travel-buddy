@@ -68,6 +68,17 @@ export const deleteItinerary = async (itineraryId: string): Promise<void> => {
   }
 }
 
+// ==================== PUT /itineraries/{id}/archive ====================
+
+// Hides or restores a trip in the caller's own list; nobody else sees a change
+export const setItineraryArchived = async (itineraryId: string, archived: boolean): Promise<void> => {
+  try {
+    await api.put(`/itineraries/${itineraryId}/archive`, { archived })
+  } catch (error: any) {
+    throw error.response?.data ?? error
+  }
+}
+
 // ==================== POST /itineraries/{id}/batch-update ====================
 
 export const batchUpdateItinerary = async (

@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback, useRef, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useCurrentUser } from '@/contexts/CurrentUserContext'
-import { getItineraryDetail, updateItinerary, deleteItinerary, batchUpdateItinerary } from '@/services/itinerary/itineraryService'
+import { getItineraryDetail, updateItinerary, deleteItinerary, batchUpdateItinerary, setItineraryArchived } from '@/services/itinerary/itineraryService'
 import { getMembers, inviteMember, removeMember, updateMemberRole, transferOwnership } from '@/services/itinerary/memberService'
 import { addDay, removeDay, addStop, updateStop, removeStop, reorderStops, moveStop, swapDays } from '@/services/itinerary/timelineService'
 import {
@@ -204,6 +204,19 @@ export function useItineraryDetailLogic(itineraryId: string) {
       setState((prev) => ({
         ...prev,
         error: err?.message ?? 'Failed to update trip.',
+      }))
+    }
+  }
+
+  // Hide or restore this trip in the signed-in user's own list
+  const handleArchive = async (archived: boolean) => {
+    try {
+      await setItineraryArchived(itineraryId, archived)
+      await fetchDetail()
+    } catch (err: any) {
+      setState((prev) => ({
+        ...prev,
+        error: err?.message ?? (archived ? 'Could not archive the trip.' : 'Could not restore the trip.'),
       }))
     }
   }
@@ -833,6 +846,7 @@ export function useItineraryDetailLogic(itineraryId: string) {
     // Itinerary actions
     handleUpdateItinerary,
     handleUpdateDates,
+    handleArchive,
     handleDeleteItinerary,
 
     // Day actions

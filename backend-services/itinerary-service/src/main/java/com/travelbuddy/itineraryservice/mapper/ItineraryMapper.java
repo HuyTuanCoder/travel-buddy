@@ -58,6 +58,7 @@ public class ItineraryMapper {
     copyDestinationAndDates(itinerary, response);
     response.setCollaborationMode(itinerary.getCollaborationMode());
     response.setRole(membership.getRole());
+    response.setArchived(membership.getArchivedAt() != null);
     response.setCreatedAt(itinerary.getCreatedAt());
     return response;
   }

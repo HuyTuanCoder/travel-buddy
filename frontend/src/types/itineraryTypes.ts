@@ -49,6 +49,8 @@ export interface ItinerarySummaryResponse extends TripDestinationAndDates {
   timezone: string
   collaborationMode: CollaborationMode
   role: MemberRole
+  /** True when the signed-in user has hidden this trip from their own list */
+  archived: boolean
   createdAt: string
 }
 
@@ -98,6 +100,8 @@ export interface ItineraryDetailResponse extends TripDestinationAndDates {
   collaborationMode: CollaborationMode
   /** The signed-in user's own role on this trip */
   role: MemberRole
+  /** True when the signed-in user has hidden this trip from their own list */
+  archived: boolean
   createdAt: string
   updatedAt: string
   members: ItineraryMemberResponse[]

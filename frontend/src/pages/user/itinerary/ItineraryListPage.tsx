@@ -1,4 +1,5 @@
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useItineraryListLogic } from './hooks/useItineraryListLogic'
 import TripCard from './components/TripCard'
@@ -10,6 +11,17 @@ import InvitationInbox from './components/InvitationInbox'
 export default function ItineraryListPage() {
   const {
     trips,
+    visibleTrips,
+    tabCounts,
+    chips,
+    tab,
+    changeTab,
+    query,
+    setQuery,
+    destination,
+    setDestination,
+    clearFilters,
+    handleArchive,
     isLoading,
     error,
     isCreateOpen,
@@ -85,14 +97,82 @@ export default function ItineraryListPage() {
           </div>
         )}
 
-        {/* --- Trip grid --- */}
+        {/* --- Tabs, search and destination chips --- */}
         {!isLoading && trips.length > 0 && (
+          <div className="mb-6 space-y-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5" role="tablist">
+                {(['active', 'archived'] as const).map((value) => (
+                  <button
+                    key={value}
+                    role="tab"
+                    aria-selected={tab === value}
+                    onClick={() => changeTab(value)}
+                    className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
+                      tab === value ? 'bg-blue-50 text-blue-700' : 'text-slate-500 hover:text-slate-700'
+                    }`}
+                  >
+                    {value === 'active' ? 'Active' : 'Archived'} {tabCounts[value]}
+                  </button>
+                ))}
+              </div>
+              <Input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search name or destination"
+                aria-label="Search trips"
+                className="max-w-xs bg-white"
+              />
+            </div>
+            {chips.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs text-slate-500">Destination</span>
+                {chips.map((name) => (
+                  <button
+                    key={name}
+                    aria-pressed={destination === name}
+                    onClick={() => setDestination(destination === name ? '' : name)}
+                    className={`rounded-full border px-3 py-1 text-xs transition-colors ${
+                      destination === name
+                        ? 'border-blue-300 bg-blue-50 text-blue-700'
+                        : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
+                    }`}
+                  >
+                    {name}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* --- Nothing matches the tab, search or chip --- */}
+        {!isLoading && trips.length > 0 && visibleTrips.length === 0 && (
+          <div className="py-16 text-center text-sm text-slate-500">
+            {query.trim() || destination ? (
+              <>
+                No trips match{query.trim() ? ` "${query.trim()}"` : ''}.{' '}
+                <button className="text-blue-600 hover:underline" onClick={clearFilters}>
+                  Clear filters
+                </button>
+              </>
+            ) : tab === 'archived' ? (
+              'Nothing archived.'
+            ) : (
+              'All your trips are archived.'
+            )}
+          </div>
+        )}
+
+        {/* --- Trip grid --- */}
+        {!isLoading && visibleTrips.length > 0 && (
           <div className="grid gap-4 sm:grid-cols-2">
-            {trips.map((trip) => (
+            {visibleTrips.map((trip) => (
               <TripCard
                 key={trip.id}
                 trip={trip}
                 onDelete={handleDelete}
+                onArchive={handleArchive}
               />
             ))}
           </div>

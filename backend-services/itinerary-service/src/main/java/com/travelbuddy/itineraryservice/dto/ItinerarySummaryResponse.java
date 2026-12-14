@@ -24,6 +24,8 @@ public class ItinerarySummaryResponse {
   private LocalDate endDate;
   private CollaborationMode collaborationMode;
   private MemberRole role;
+  // True when the caller has hidden this trip from their own list
+  private boolean archived;
   private Instant createdAt;
 
   public ItinerarySummaryResponse() {}
@@ -49,6 +51,9 @@ public class ItinerarySummaryResponse {
   public void setEndDate(LocalDate endDate) { this.endDate = endDate; }
   public String getTimezone() { return timezone; }
   public void setTimezone(String timezone) { this.timezone = timezone; }
+
+  public boolean isArchived() { return archived; }
+  public void setArchived(boolean archived) { this.archived = archived; }
 
   public MemberRole getRole() { return role; }
   public void setRole(MemberRole role) { this.role = role; }

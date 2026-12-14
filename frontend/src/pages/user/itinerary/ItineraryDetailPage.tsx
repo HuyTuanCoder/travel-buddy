@@ -73,6 +73,7 @@ export default function ItineraryDetailPage() {
     error,
     handleUpdateItinerary,
     handleUpdateDates,
+    handleArchive,
     handleDeleteItinerary,
     handleAddDay,
     handleRemoveDay,
@@ -232,6 +233,16 @@ export default function ItineraryDetailPage() {
           ← All trips
         </Link>
 
+        {/* --- Archived: hidden from this person's list only --- */}
+        {displayItinerary?.archived && (
+          <div className="mt-2 flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-100 px-3 py-1.5 text-xs text-slate-600">
+            Archived: hidden from your trips list.
+            <button className="font-medium text-blue-600 hover:underline" onClick={() => handleArchive(false)}>
+              Restore
+            </button>
+          </div>
+        )}
+
         {/* --- Trip header --- */}
         <div className="flex items-start justify-between mt-4 mb-8">
           <div>
@@ -302,9 +313,17 @@ export default function ItineraryDetailPage() {
                   handleUpdateItinerary({ status: isArchivable ? 'COMPLETED' : 'UPCOMING' })
                 }
               >
-                {isArchivable ? 'Archive' : 'Activate'}
+                {isArchivable ? 'Mark completed' : displayItinerary?.status === 'DRAFT' ? 'Activate' : 'Reopen'}
               </Button>
             </Gated>
+            {/* Hides the trip from my own list only; every role can */}
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => handleArchive(!itinerary?.archived)}
+            >
+              {itinerary?.archived ? 'Restore' : 'Archive'}
+            </Button>
             <Gated reason={perms.ownerReason}>
               <Button
                 variant="outline"

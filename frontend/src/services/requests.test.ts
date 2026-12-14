@@ -37,6 +37,7 @@ const requests: [string, () => Promise<unknown>, string, string][] = [
   ['getItineraryDetail', () => itinerary.getItineraryDetail('t'), 'get', '/itineraries/t'],
   ['updateItinerary', () => itinerary.updateItinerary('t', body), 'put', '/itineraries/t'],
   ['deleteItinerary', () => itinerary.deleteItinerary('t'), 'delete', '/itineraries/t'],
+  ['setItineraryArchived', () => itinerary.setItineraryArchived('t', true), 'put', '/itineraries/t/archive'],
   ['batchUpdateItinerary', () => itinerary.batchUpdateItinerary('t', body), 'post', '/itineraries/t/batch-update'],
   ['getMembers', () => members.getMembers('t'), 'get', '/itineraries/t/members'],
   ['inviteMember', () => members.inviteMember('t', body), 'post', '/itineraries/t/invitations'],
@@ -146,6 +147,13 @@ describe('requests match the Java classes that receive them', () => {
     }
     // Dates are optional: only the title and timezone are required to create a trip
     expect(javaDto('CreateItineraryRequest').required).toEqual(['title', 'timezone'])
+  })
+
+  itWithJava('reads and sends the archive fields the server uses', () => {
+    expect(javaDto('ArchiveRequest').fields).toEqual(['archived'])
+    for (const response of ['ItinerarySummaryResponse', 'ItineraryDetailResponse']) {
+      expect(javaDto(response).fields).toContain('archived')
+    }
   })
 
   // The AI's add tool also allows UNKNOWN (ai-agent-fastapi/src/agent/tools/draft.py).

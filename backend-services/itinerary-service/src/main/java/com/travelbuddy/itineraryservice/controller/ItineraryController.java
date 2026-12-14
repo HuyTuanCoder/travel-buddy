@@ -68,6 +68,18 @@ public class ItineraryController {
     return ResponseEntity.ok(response);
   }
 
+  // PUT /itineraries/{id}/archive — hide or restore the trip in the caller's own list
+  @PutMapping("/{id}/archive")
+  public ResponseEntity<Void> archiveItinerary(
+      @PathVariable UUID id,
+      @Valid @RequestBody ArchiveRequest request,
+      @RequestHeader("X-User-Id") String userId) {
+
+    log.info("[Controller] PUT /itineraries/{}/archive | userId={}, archived={}", id, userId, request.getArchived());
+    itineraryService.setArchived(id, userId, request.getArchived());
+    return ResponseEntity.noContent().build();
+  }
+
   // POST /itineraries/{id}/batch-update — Reconcile the full itinerary draft (Co-Drafting)
   @PostMapping("/{id}/batch-update")
   public ResponseEntity<ItineraryDetailResponse> batchUpdateItinerary(

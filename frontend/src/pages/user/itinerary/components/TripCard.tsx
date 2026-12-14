@@ -16,6 +16,7 @@ import { countdownLabel, formatRange } from '../utils/tripDates'
 interface TripCardProps {
   trip: ItinerarySummaryResponse
   onDelete: (id: string) => void
+  onArchive: (id: string, archived: boolean) => void
 }
 
 // ==================== Status badge color mapping ====================
@@ -36,7 +37,7 @@ const roleStyles: Record<string, string> = {
 
 // ==================== Component ====================
 
-export default function TripCard({ trip, onDelete }: TripCardProps) {
+export default function TripCard({ trip, onDelete, onArchive }: TripCardProps) {
   const navigate = useNavigate()
 
   // The trip's own dates when it has them; otherwise when it was created
@@ -77,6 +78,9 @@ export default function TripCard({ trip, onDelete }: TripCardProps) {
           <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
             <DropdownMenuItem onClick={() => navigate(`/trips/${trip.id}`)}>
               Open
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => onArchive(trip.id, !trip.archived)}>
+              {trip.archived ? 'Restore' : 'Archive'}
             </DropdownMenuItem>
             {trip.role === 'OWNER' && (
               <DropdownMenuItem

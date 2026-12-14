@@ -222,10 +222,10 @@ describe('trip page', () => {
 
   it.each([
     ['DRAFT', 'Activate', 'UPCOMING'],
-    ['UPCOMING', 'Archive', 'COMPLETED'],
-    ['ONGOING', 'Archive', 'COMPLETED'],
-    ['COMPLETED', 'Activate', 'UPCOMING'],
-    ['CANCELLED', 'Activate', 'UPCOMING'],
+    ['UPCOMING', 'Mark completed', 'COMPLETED'],
+    ['ONGOING', 'Mark completed', 'COMPLETED'],
+    ['COMPLETED', 'Reopen', 'UPCOMING'],
+    ['CANCELLED', 'Reopen', 'UPCOMING'],
   ] as const)('[Bug #25] a %s trip offers %s', async (status, label, next) => {
     serveTrip(api, { ...makeTrip(), status })
     const user = await open()
@@ -582,7 +582,7 @@ describe('trip page', () => {
     it('greys out every editing control for a viewer, with the reason on hover', async () => {
       await open(makeTrip({ role: 'VIEWER' }))
       expect(disabled(/Draft Mode/)).toBe(true)
-      expect(disabled(/Archive|Activate/)).toBe(true)
+      expect(disabled(/Mark completed|Activate|Reopen/)).toBe(true)
       expect(disabled('+ Add Day')).toBe(true)
       for (const button of screen.getAllByRole('button', { name: '+ Stop' })) expect((button as HTMLButtonElement).disabled).toBe(true)
       for (const button of screen.getAllByRole('button', { name: 'Remove' })) expect((button as HTMLButtonElement).disabled).toBe(true)
@@ -638,6 +638,24 @@ describe('trip page', () => {
       expect(screen.getAllByTitle("Viewers can't edit").length).toBeGreaterThan(0)
       expect(mock.post).not.toHaveBeenCalled()
       expect(mock.put).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('archiving a trip for yourself', () => {
+    it('lets a viewer archive and asks the server for it', async () => {
+      const user = await open(makeTrip({ role: 'VIEWER' }))
+      const button = screen.getByRole<HTMLButtonElement>('button', { name: 'Archive' })
+      expect(button.disabled).toBe(false)
+      await user.click(button)
+      expect(mock.put).toHaveBeenCalledWith('/itineraries/trip-1/archive', { archived: true })
+    })
+
+    it('tells an archived trip apart and restores it from the banner', async () => {
+      const user = await open(makeTrip({ archived: true }))
+      expect(screen.getByText(/hidden from your trips list/)).toBeTruthy()
+      // The banner and the header button both offer it; either restores
+      await user.click(screen.getAllByRole('button', { name: 'Restore' })[0])
+      expect(mock.put).toHaveBeenCalledWith('/itineraries/trip-1/archive', { archived: false })
     })
   })
 })

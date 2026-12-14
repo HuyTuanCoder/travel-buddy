@@ -263,4 +263,79 @@ describe('trip dates on the list', () => {
       vi.useRealTimers()
     }
   })
+
+  describe('archive, search and filter', () => {
+    const trip = (id: string, title: string, destinationName?: string, archived = false) => ({
+      ...summary(id, 'OWNER'),
+      title,
+      destinationName,
+      archived,
+    })
+
+    beforeEach(() => {
+      serveLists([
+        trip('1', 'Spring in Kyoto', 'Kyoto, Japan'),
+        trip('2', 'Lisbon weekend', 'Lisbon, Portugal'),
+        trip('3', 'Tokyo food crawl', 'Tokyo, Japan', true),
+      ])
+      mock.put.mockResolvedValue({ data: {} })
+    })
+
+    it('shows active trips first and archived ones on their own tab, with counts', async () => {
+      const user = await open()
+      expect(screen.getByText('Spring in Kyoto')).toBeTruthy()
+      expect(screen.queryByText('Tokyo food crawl')).toBeNull()
+      expect(screen.getByRole('tab', { name: 'Active 2' })).toBeTruthy()
+      await user.click(screen.getByRole('tab', { name: 'Archived 1' }))
+      expect(screen.getByText('Tokyo food crawl')).toBeTruthy()
+      expect(screen.queryByText('Spring in Kyoto')).toBeNull()
+    })
+
+    it('archives from the card menu, moving the card to the Archived tab', async () => {
+      const user = await open()
+      await user.click(menuOf('Lisbon weekend'))
+      await user.click(screen.getByRole('menuitem', { name: 'Archive' }))
+      expect(mock.put).toHaveBeenCalledWith('/itineraries/2/archive', { archived: true })
+      expect(screen.queryByText('Lisbon weekend')).toBeNull()
+      expect(screen.getByRole('tab', { name: 'Archived 2' })).toBeTruthy()
+    })
+
+    it('restores an archived trip', async () => {
+      const user = await open()
+      await user.click(screen.getByRole('tab', { name: 'Archived 1' }))
+      await user.click(menuOf('Tokyo food crawl'))
+      await user.click(screen.getByRole('menuitem', { name: 'Restore' }))
+      expect(mock.put).toHaveBeenCalledWith('/itineraries/3/archive', { archived: false })
+      expect(screen.getByText('Nothing archived.')).toBeTruthy()
+    })
+
+    it('puts the card back and says why when the server refuses', async () => {
+      mock.put.mockRejectedValue(apiError('Not a member'))
+      const user = await open()
+      await user.click(menuOf('Lisbon weekend'))
+      await user.click(screen.getByRole('menuitem', { name: 'Archive' }))
+      expect(await screen.findByText('Not a member')).toBeTruthy()
+      expect(screen.getByText('Lisbon weekend')).toBeTruthy()
+    })
+
+    it('searches by name or destination and clears the filters', async () => {
+      const user = await open()
+      await user.type(screen.getByLabelText('Search trips'), 'portugal')
+      expect(screen.getByText('Lisbon weekend')).toBeTruthy()
+      expect(screen.queryByText('Spring in Kyoto')).toBeNull()
+      await user.clear(screen.getByLabelText('Search trips'))
+      await user.type(screen.getByLabelText('Search trips'), 'zzz')
+      expect(screen.getByText(/No trips match "zzz"/)).toBeTruthy()
+      await user.click(screen.getByRole('button', { name: 'Clear filters' }))
+      expect(screen.getByText('Spring in Kyoto')).toBeTruthy()
+    })
+
+    it('filters by a destination chip and toggles it off', async () => {
+      const user = await open()
+      await user.click(screen.getByRole('button', { name: 'Kyoto, Japan' }))
+      expect(screen.queryByText('Lisbon weekend')).toBeNull()
+      await user.click(screen.getByRole('button', { name: 'Kyoto, Japan' }))
+      expect(screen.getByText('Lisbon weekend')).toBeTruthy()
+    })
+  })
 })

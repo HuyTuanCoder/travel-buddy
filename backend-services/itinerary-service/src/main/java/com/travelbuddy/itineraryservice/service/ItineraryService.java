@@ -152,9 +152,30 @@ public class ItineraryService {
     members.stream()
         .filter(member -> member.getUserId().equals(userId))
         .findFirst()
-        .ifPresent(member -> response.setRole(member.getRole()));
+        .ifPresent(member -> {
+          response.setRole(member.getRole());
+          response.setArchived(member.getArchivedAt() != null);
+        });
     log.info("[getItineraryDetail] <<< Output: {}", response);
     return response;
+  }
+
+  // ==================== PUT /itineraries/{id}/archive ====================
+
+  /**
+   * Hides or restores a trip for the caller only. Any member may, viewers included: it changes nothing about
+   * the trip itself. Archiving twice keeps the first timestamp, so the call is safe to repeat.
+   */
+  @Transactional
+  public void setArchived(UUID itineraryId, String userId, boolean archived) {
+    log.info("[setArchived] >>> Input: itineraryId={}, userId={}, archived={}", itineraryId, userId, archived);
+    accessGuard.verifyItineraryExists(itineraryId);
+    ItineraryMember member = accessGuard.verifyMembership(itineraryId, userId);
+    if (archived && member.getArchivedAt() == null) {
+      member.setArchivedAt(Instant.now());
+    } else if (!archived) {
+      member.setArchivedAt(null);
+    }
   }
 
   // ==================== PUT /itineraries/{id} ====================
