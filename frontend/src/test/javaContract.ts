@@ -41,3 +41,21 @@ export function javaEnum(name: string): string[] {
     .map((value) => value.trim())
     .filter(Boolean)
 }
+
+const EXPENSE_SERVICE = resolve(process.cwd(), '../backend-services/expense-service/src/main/java/com/travelbuddy/expenseservice')
+
+/** For tests that read expense-service's Java. */
+export const itWithExpenseJava = it.skipIf(!existsSync(EXPENSE_SERVICE))
+
+/** Component names of a record in expense-service's dto/, in order. */
+export function expenseRecordFields(name: string): string[] {
+  const text = readFileSync(resolve(EXPENSE_SERVICE, `dto/${name}.java`), 'utf8')
+  const header = text.match(new RegExp(`record\\s+${name}\\s*\\(([\\s\\S]*?)\\)\\s*\\{`))
+  if (!header) throw new Error(`No record ${name} in expense-service dto/`)
+  return header[1]
+    .replace(/@\w+\((?:[^()"]|"[^"]*")*\)/g, '') // annotations with arguments, even ones containing commas
+    .replace(/@\w+/g, '')
+    .split(',')
+    .map((part) => part.trim().split(/\s+/).pop()!)
+    .filter(Boolean)
+}

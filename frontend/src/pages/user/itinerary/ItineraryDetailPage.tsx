@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useParams, Link } from 'react-router-dom'
-import { Users, Map as MapIcon, ChevronLeft, ChevronRight, Calendar, MessageSquare, Lightbulb } from 'lucide-react'
+import { Users, Map as MapIcon, ChevronLeft, ChevronRight, Calendar, MessageSquare, Lightbulb, Wallet } from 'lucide-react'
 import { APIProvider } from '@vis.gl/react-google-maps'
 import { DragDropContext, Droppable, Draggable } from '@hello-pangea/dnd'
 import type { DropResult } from '@hello-pangea/dnd'
@@ -22,6 +22,9 @@ import AIChatPanel from './components/AIChatPanel'
 import Gated from './components/Gated'
 import EditModeSwitch from './components/EditModeSwitch'
 import SuggestionsPanel from './components/SuggestionsPanel'
+import ExpensesPanel from './components/ExpensesPanel'
+import { useExpenses } from './hooks/useExpenses'
+import { totalsSummary } from './utils/money'
 import ChangeBar from './components/ChangeBar'
 import { SuggestionRow, type ReviewContext } from './components/SuggestionTray'
 import EditTripDatesDialog from './components/EditTripDatesDialog'
@@ -97,19 +100,23 @@ export default function ItineraryDetailPage() {
   // Held here, not in the chat panel, so closing the panel does not drop the stream and the AI's changes
   const chat = useAIChat(id!, { onDraftReceived: dispatchDraftActions })
 
+  const expenses = useExpenses(id!)
+
   const [activeTab, setActiveTab] = useState<string>('')
   const [openTray, setOpenTray] = useState<string | null>(null)
   
   const [isMembersOpen, setIsMembersOpen] = useState(false)
   const [isDatesOpen, setIsDatesOpen] = useState(false)
   const [isSuggestionsOpen, setIsSuggestionsOpen] = useState(false)
+  const [isExpensesOpen, setIsExpensesOpen] = useState(false)
   const [isTimelineOpen, setIsTimelineOpen] = useState(true)
   const [isMapOpen, setIsMapOpen] = useState(true)
   const [isChatOpen, setIsChatOpen] = useState(true)
 
-  const togglePanel = (panel: 'members' | 'suggestions' | 'timeline' | 'map' | 'chat') => {
+  const togglePanel = (panel: 'members' | 'suggestions' | 'expenses' | 'timeline' | 'map' | 'chat') => {
     if (panel === 'members') setIsMembersOpen(!isMembersOpen)
     if (panel === 'suggestions') setIsSuggestionsOpen(!isSuggestionsOpen)
+    if (panel === 'expenses') setIsExpensesOpen(!isExpensesOpen)
     if (panel === 'timeline') setIsTimelineOpen(!isTimelineOpen)
     if (panel === 'map') setIsMapOpen(!isMapOpen)
     if (panel === 'chat') setIsChatOpen(!isChatOpen)
@@ -281,6 +288,17 @@ export default function ItineraryDetailPage() {
                 </Button>
               </Gated>
             </p>
+            {/* What the trip has cost so far; opens the expenses panel */}
+            {expenses.status === 'ready' && expenses.data.totals.length > 0 && (
+              <button
+                onClick={() => setIsExpensesOpen(true)}
+                className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-xs text-slate-600 hover:border-slate-300"
+                title="Open expenses"
+              >
+                <Wallet size={12} aria-hidden="true" />
+                Spent {totalsSummary(expenses.data.totals)}
+              </button>
+            )}
           </div>
 
           {/* Trip actions */}
@@ -385,6 +403,13 @@ export default function ItineraryDetailPage() {
                 badge: perms.canEdit ? suggestions.filter((s) => s.status === 'PENDING').length : undefined
               },
               {
+                id: 'expenses',
+                label: 'Expenses',
+                icon: Wallet,
+                onClick: () => togglePanel('expenses'),
+                isActive: isExpensesOpen
+              },
+              {
                 id: 'timeline',
                 label: 'Timeline',
                 icon: Calendar,
@@ -469,8 +494,43 @@ export default function ItineraryDetailPage() {
                 </ResizablePanel>
             )}
 
+            {/* Handle before Expenses */}
+            {isExpensesOpen && (isMembersOpen || isSuggestionsOpen) && <ResizableHandle withHandle />}
+
+            {/* Expenses: the trip's charges and totals */}
+            {isExpensesOpen && (
+                <ResizablePanel
+                  defaultSize={24}
+                  minSize={18}
+                  className="bg-slate-50/50 flex flex-col"
+                >
+                  <div className="h-10 flex items-center justify-between px-3 border-b border-slate-200 bg-white shrink-0">
+                    <div className="flex items-center gap-2 text-sm font-semibold text-slate-700">
+                      <Wallet size={14} />
+                      Expenses
+                    </div>
+                    <button onClick={() => togglePanel('expenses')} className="text-slate-400 hover:text-slate-700 p-1 rounded hover:bg-slate-100 transition-colors" aria-label="Close expenses">
+                      <ChevronLeft size={16} />
+                    </button>
+                  </div>
+                  <div className="flex-1 overflow-y-auto hide-scrollbar p-4">
+                    <ExpensesPanel
+                      data={expenses.data}
+                      status={expenses.status}
+                      members={members?.members ?? []}
+                      currentUserId={currentUserId}
+                      role={displayItinerary.role}
+                      onRetry={expenses.reload}
+                      onAdd={expenses.add}
+                      onUpdate={expenses.update}
+                      onRemove={expenses.remove}
+                    />
+                  </div>
+                </ResizablePanel>
+            )}
+
             {/* Handle before Timeline */}
-            {isTimelineOpen && (isMembersOpen || isSuggestionsOpen) && <ResizableHandle withHandle />}
+            {isTimelineOpen && (isMembersOpen || isSuggestionsOpen || isExpensesOpen) && <ResizableHandle withHandle />}
 
             {/* Middle Column: Day Timeline */}
             {isTimelineOpen && (

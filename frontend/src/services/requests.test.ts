@@ -2,11 +2,12 @@ import type { AxiosRequestConfig } from 'axios'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { applyDraftAction } from '@/pages/user/itinerary/utils/draftReducer'
 import { makeTrip } from '@/test/fixtures'
-import { itWithJava, javaDto, javaEnum } from '@/test/javaContract'
+import { expenseRecordFields, itWithExpenseJava, itWithJava, javaDto, javaEnum } from '@/test/javaContract'
 import { COLLABORATION_MODES, SUGGESTION_KINDS, SUGGESTION_STATUSES } from '@/types/suggestionTypes'
 import api from './api'
 import { changePassword, loginUser, registerUser } from './authService'
 import { chatService } from './chatService'
+import * as expenses from './expenseService'
 import * as itinerary from './itinerary/itineraryService'
 import * as members from './itinerary/memberService'
 import { getMyProfile } from './userService'
@@ -39,6 +40,10 @@ const requests: [string, () => Promise<unknown>, string, string][] = [
   ['deleteItinerary', () => itinerary.deleteItinerary('t'), 'delete', '/itineraries/t'],
   ['setItineraryArchived', () => itinerary.setItineraryArchived('t', true), 'put', '/itineraries/t/archive'],
   ['batchUpdateItinerary', () => itinerary.batchUpdateItinerary('t', body), 'post', '/itineraries/t/batch-update'],
+  ['getTripExpenses', () => expenses.getTripExpenses('t'), 'get', '/expenses/trips/t'],
+  ['addExpense', () => expenses.addExpense('t', body as any), 'post', '/expenses/trips/t/items'],
+  ['updateExpense', () => expenses.updateExpense('t', 'e', body as any), 'put', '/expenses/trips/t/items/e'],
+  ['deleteExpense', () => expenses.deleteExpense('t', 'e'), 'delete', '/expenses/trips/t/items/e'],
   ['getMembers', () => members.getMembers('t'), 'get', '/itineraries/t/members'],
   ['inviteMember', () => members.inviteMember('t', body), 'post', '/itineraries/t/invitations'],
   ['listPendingInvitations', () => members.listPendingInvitations(), 'get', '/itineraries/invitations/pending'],
@@ -154,6 +159,16 @@ describe('requests match the Java classes that receive them', () => {
     for (const response of ['ItinerarySummaryResponse', 'ItineraryDetailResponse']) {
       expect(javaDto(response).fields).toContain('archived')
     }
+  })
+
+  itWithExpenseJava('reads and sends the expense fields the server uses', () => {
+    expect(expenseRecordFields('ExpenseRequest')).toEqual(
+      ['description', 'amount', 'currency', 'category', 'spentOn', 'paidBy'],
+    )
+    expect(expenseRecordFields('ExpenseResponse')).toEqual(
+      ['id', 'tripId', 'description', 'amount', 'currency', 'category', 'spentOn', 'paidBy', 'createdBy', 'createdAt', 'updatedAt'],
+    )
+    expect(expenseRecordFields('TripExpensesResponse')).toEqual(['items', 'totals', 'count'])
   })
 
   // The AI's add tool also allows UNKNOWN (ai-agent-fastapi/src/agent/tools/draft.py).

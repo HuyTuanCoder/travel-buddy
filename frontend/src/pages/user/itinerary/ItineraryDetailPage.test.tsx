@@ -658,4 +658,64 @@ describe('trip page', () => {
       expect(mock.put).toHaveBeenCalledWith('/itineraries/trip-1/archive', { archived: false })
     })
   })
+
+  describe('the trip\'s expenses', () => {
+    const charge = {
+      id: 'e1', tripId: 'trip-1', description: 'Ramen', amount: '2400', currency: 'JPY', category: 'FOOD',
+      spentOn: null, paidBy: 'owner-1', createdBy: 'owner-1', createdAt: '2026-04-05T10:00:00Z', updatedAt: '2026-04-05T10:00:00Z',
+    }
+    const withExpenses = () => {
+      const base = mock.get.getMockImplementation()!
+      mock.get.mockImplementation((url: string) =>
+        url.startsWith('/expenses/')
+          ? Promise.resolve({ data: { items: [charge], totals: [{ currency: 'JPY', amount: '2400' }], count: 1 } })
+          : base(url),
+      )
+    }
+
+    it('shows what the trip has cost in the header and opens the panel from it', async () => {
+      withExpenses()
+      const user = await open()
+      const chip = await screen.findByRole('button', { name: /Spent ¥2,400/ })
+      await user.click(chip)
+      expect(screen.getByTestId('total-JPY').textContent).toBe('¥2,400')
+      expect(screen.getByText('Ramen')).toBeTruthy()
+    })
+
+    it('shows no chip while nothing has been spent, but the tab still opens', async () => {
+      const user = await open()
+      await waitFor(() => expect(mock.get).toHaveBeenCalledWith('/expenses/trips/trip-1'))
+      expect(screen.queryByRole('button', { name: /Spent/ })).toBeNull()
+      await user.click(screen.getByTitle('Expenses'))
+      expect(screen.getByText('No expenses yet')).toBeTruthy()
+    })
+
+    it('adds a charge through the gateway and reloads the totals', async () => {
+      const user = await open()
+      await user.click(screen.getByTitle('Expenses'))
+      mock.post.mockResolvedValue({ data: charge })
+      withExpenses()
+      await user.click(screen.getByRole('button', { name: '+ Add expense' }))
+      await user.type(screen.getByLabelText('Description'), 'Ramen')
+      await user.type(screen.getByLabelText('Amount'), '2400')
+      await user.selectOptions(screen.getByLabelText('Currency'), 'JPY')
+      await user.click(screen.getByRole('button', { name: 'Add expense' }))
+      await waitFor(() => expect(mock.post).toHaveBeenCalledWith(
+        '/expenses/trips/trip-1/items',
+        expect.objectContaining({ description: 'Ramen', amount: '2400', currency: 'JPY' }),
+      ))
+      expect(await screen.findByTestId('total-JPY')).toBeTruthy()
+    })
+
+    it('keeps the rest of the trip usable when expenses fail to load', async () => {
+      const base = mock.get.getMockImplementation()!
+      mock.get.mockImplementation((url: string) =>
+        url.startsWith('/expenses/') ? Promise.reject({ response: { data: { message: 'down' } } }) : base(url),
+      )
+      const user = await open()
+      await user.click(screen.getByTitle('Expenses'))
+      expect(await screen.findByText(/unavailable right now/)).toBeTruthy()
+      expect(screen.getByRole('heading', { name: 'Tokyo' })).toBeTruthy()
+    })
+  })
 })

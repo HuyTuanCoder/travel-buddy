@@ -15,6 +15,7 @@ export function serveTrip(
   mock.get.mockImplementation((url: string) => {
     if (url.endsWith('/members')) return Promise.resolve({ data: members })
     if (url.endsWith('/suggestions')) return Promise.resolve({ data: suggestions })
+    if (url.startsWith('/expenses/')) return Promise.resolve({ data: { items: [], totals: [], count: 0 } })
     if (url.endsWith('/history')) return Promise.resolve({ data: { messages: [] } })
     return Promise.resolve({ data: trip })
   })
