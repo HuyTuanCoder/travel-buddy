@@ -88,6 +88,29 @@ describe('trip page', () => {
     expect(saveButton()).toBeNull()
   })
 
+  it('cannot add a trip without dates to a calendar', async () => {
+    await open()
+    const button = screen.getByRole('button', { name: 'Add to calendar' }) as HTMLButtonElement
+    expect(button.disabled).toBe(true)
+    expect(button.parentElement?.getAttribute('title')).toBe('Add trip dates first')
+  })
+
+  it('downloads the trip as a calendar file, even for a viewer', async () => {
+    const createUrl = vi.fn((_blob: Blob) => 'blob:trip')
+    URL.createObjectURL = createUrl
+    URL.revokeObjectURL = vi.fn()
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    const user = await open(makeTrip({ role: 'VIEWER', startDate: '2026-12-20', endDate: '2026-12-21' }))
+
+    await user.click(screen.getByRole('button', { name: 'Add to calendar' }))
+
+    expect(click).toHaveBeenCalledOnce()
+    expect((click.mock.contexts[0] as HTMLAnchorElement).download).toBe('tokyo.ics')
+    const file = await createUrl.mock.calls[0][0].text()
+    expect(file).toContain('SUMMARY:Tokyo')
+    expect(file).toContain('DTSTART;VALUE=DATE:20261220')
+  })
+
   it('shows the error when the trip cannot be loaded', async () => {
     mock.get.mockRejectedValue(apiError('Trip not found for you'))
     render(

@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useParams, Link } from 'react-router-dom'
-import { Users, Map as MapIcon, ChevronLeft, ChevronRight, Calendar, MessageSquare, Lightbulb, Wallet } from 'lucide-react'
+import { Users, Map as MapIcon, ChevronLeft, ChevronRight, Calendar, CalendarPlus, MessageSquare, Lightbulb, Wallet } from 'lucide-react'
 import { APIProvider } from '@vis.gl/react-google-maps'
 import { DragDropContext, Droppable, Draggable } from '@hello-pangea/dnd'
 import type { DropResult } from '@hello-pangea/dnd'
@@ -32,6 +32,7 @@ import { getPermissions } from './utils/permissions'
 import { formatRange } from './utils/tripDates'
 import { indexWaiting } from './utils/suggestionSummary'
 import { useAIChat } from './hooks/useAIChat'
+import { canExportCalendar, downloadTripCalendar } from './utils/calendarExport'
 // ==================== Status badge styles (same as TripCard) ====================
 
 const statusStyles: Record<string, string> = {
@@ -332,6 +333,18 @@ export default function ItineraryDetailPage() {
                 }
               >
                 {isArchivable ? 'Mark completed' : displayItinerary?.status === 'DRAFT' ? 'Activate' : 'Reopen'}
+              </Button>
+            </Gated>
+            {/* Exports the saved trip, not unsaved draft edits; every role can */}
+            <Gated reason={itinerary && canExportCalendar(itinerary) ? null : 'Add trip dates first'}>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={!itinerary || !canExportCalendar(itinerary)}
+                onClick={() => itinerary && downloadTripCalendar(itinerary)}
+              >
+                <CalendarPlus className="mr-1.5 size-3.5" aria-hidden="true" />
+                Add to calendar
               </Button>
             </Gated>
             {/* Hides the trip from my own list only; every role can */}
