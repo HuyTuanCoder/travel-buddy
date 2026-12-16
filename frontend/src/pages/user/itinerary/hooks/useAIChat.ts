@@ -46,21 +46,12 @@ export const useAIChat = (tripId: string, options?: UseAIChatOptions) => {
     const token = localStorage.getItem('access_token');
     const sseUrl = `${baseUrl}/api/v1/ai-stream/chat/${tripId}/stream${token ? `?token=${token}` : ''}`;
 
+    // The URL carries the access token, so it must never be logged.
     eventSourceRef.current = new EventSource(sseUrl);
 
-    eventSourceRef.current.onopen = () => {
-      console.log("[SSE] Connection opened to:", sseUrl);
-    };
-
-    eventSourceRef.current.onerror = (error) => {
-      console.error("[SSE] Connection error:", error);
-    };
-
     eventSourceRef.current.onmessage = (event) => {
-      console.log("[SSE] Raw event received:", event.data);
       try {
         const data: StreamEvent = JSON.parse(event.data);
-        console.log("[SSE] Parsed event:", data.type, data);
 
         switch (data.type) {
           case 'thought':

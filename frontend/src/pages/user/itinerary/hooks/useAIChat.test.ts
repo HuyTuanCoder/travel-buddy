@@ -47,6 +47,17 @@ describe('opening the chat', () => {
     unmount()
     expect(FakeEventSource.latest.readyState).toBe(FakeEventSource.CLOSED)
   })
+
+  it('never writes the sign-in token to the console', () => {
+    localStorage.setItem('access_token', 'secret-tok')
+    const { emit } = start()
+    FakeEventSource.latest.onopen?.()
+    FakeEventSource.latest.onerror?.(new Error('blip'))
+    emit('token', 'Hi')
+    emit('done')
+    const logged = [...vi.mocked(console.log).mock.calls, ...vi.mocked(console.error).mock.calls]
+    expect(JSON.stringify(logged.map((args) => args.map(String)))).not.toContain('secret-tok')
+  })
 })
 
 describe('stream events', () => {
