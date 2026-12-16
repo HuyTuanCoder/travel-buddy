@@ -17,6 +17,24 @@ volumes:
   qdrant-data:
   langfuse-data:
 
+# SHARED HEALTH CHECK
+# Every Spring Boot service answers GET /actuator/health with {"status":"UP"} once it
+# can serve traffic. SERVER_PORT is read inside the container ($$ stops Compose from
+# filling it in early), so one definition fits all seven services. start_period gives
+# the JVM time to boot before failed checks start counting.
+x-java-healthcheck: &java-healthcheck
+  test: ["CMD-SHELL", "curl -fsS http://localhost:$${SERVER_PORT}/actuator/health || exit 1"]
+  interval: 10s
+  timeout: 3s
+  retries: 5
+  start_period: 60s
+
+# Waiting for "healthy" (not just "started") means a service only boots once the
+# database actually accepts connections, instead of crashing and restarting.
+x-needs-postgres: &needs-postgres
+  postgres:
+    condition: service_healthy
+
 # SERVICES CONFIGURATION
 services:
   # PostgreSQL Database Service
@@ -58,8 +76,12 @@ services:
     networks:
       - travel-buddy-network
     
-    # Do NOT expose to host machine - only accessible via internal network
-    # Microservices will connect to "postgres:5432" (service name) from within the network
+    # Healthy once the server accepts connections for the app database
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
     
 
   # API Gateway Service (Spring Boot)
@@ -87,9 +109,8 @@ services:
     networks:
       - travel-buddy-network
     
-    # Depends on database being healthy before starting
-    depends_on:
-      - postgres
+    healthcheck: *java-healthcheck
+    depends_on: *needs-postgres
     
 
   # User Service (Spring Boot)
@@ -114,9 +135,9 @@ services:
     networks:
       - travel-buddy-network
     
-    depends_on:
-      - postgres
-    
+    healthcheck: *java-healthcheck
+    depends_on: *needs-postgres
+
 
   # Auth Service (Spring Boot)
   # Manages JWT tokens, authentication, authorization
@@ -140,9 +161,9 @@ services:
     networks:
       - travel-buddy-network
     
-    depends_on:
-      - postgres
-    
+    healthcheck: *java-healthcheck
+    depends_on: *needs-postgres
+
 
   # Expense Service (Spring Boot)
   # Handles expense tracking and splitting between users
@@ -166,9 +187,9 @@ services:
     networks:
       - travel-buddy-network
     
-    depends_on:
-      - postgres
-    
+    healthcheck: *java-healthcheck
+    depends_on: *needs-postgres
+
 
   # Itinerary Service (Spring Boot)
   # Manages trip planning, schedules, activities
@@ -194,9 +215,9 @@ services:
     networks:
       - travel-buddy-network
     
-    depends_on:
-      - postgres
-    
+    healthcheck: *java-healthcheck
+    depends_on: *needs-postgres
+
 
   # Location Service (Spring Boot)
   # Handles location data, maps, place information
@@ -221,9 +242,9 @@ services:
     networks:
       - travel-buddy-network
     
-    depends_on:
-      - postgres
-    
+    healthcheck: *java-healthcheck
+    depends_on: *needs-postgres
+
 
   # Notification Service (Spring Boot)
   # Sends emails, push notifications, alerts
@@ -251,9 +272,9 @@ services:
     networks:
       - travel-buddy-network
     
-    depends_on:
-      - postgres
-    
+    healthcheck: *java-healthcheck
+    depends_on: *needs-postgres
+
 
   # React Frontend Application
   # Serves the user interface, calls API Gateway on port 8000
@@ -302,6 +323,11 @@ services:
       - redis-data:/data
     networks:
       - travel-buddy-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
 
   # RabbitMQ: Enterprise Message Broker for Celery
   rabbitmq:
@@ -315,6 +341,13 @@ services:
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?set RABBITMQ_PASSWORD in .env}
     networks:
       - travel-buddy-network
+    # The broker takes ~10-20s to boot; this check passes only once it accepts clients
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
 
   # Qdrant: Vector Database for RAG & Semantic Travel Memories
   qdrant:
@@ -342,12 +375,18 @@ services:
       - langfuse-data:/var/lib/postgresql/data
     networks:
       - travel-buddy-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d langfuse"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
 
   langfuse:
     image: langfuse/langfuse:2
     container_name: travel-buddy-langfuse
     depends_on:
-      - langfuse-db
+      langfuse-db:
+        condition: service_healthy
     ports:
       - "3000:3000"
     environment:
@@ -389,12 +428,25 @@ services:
       - ./gcp-credentials.json:/app/gcp-credentials.json:ro
     networks:
       - travel-buddy-network
+    # The image has no curl, so the check uses Python's standard library on the root route
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8007/', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
     depends_on:
-      - postgres
-      - redis
-      - rabbitmq
-      - qdrant
-      - itinerary-service
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      # Qdrant has no check of its own here, so "started" is the best signal available
+      qdrant:
+        condition: service_started
+      itinerary-service:
+        condition: service_healthy
 
   # AI Agent Celery Worker
   # Processes long-running LangGraph jobs from the RabbitMQ queue
@@ -426,6 +478,9 @@ services:
     networks:
       - travel-buddy-network
     depends_on:
-      - rabbitmq
-      - postgres
-      - redis
+      rabbitmq:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy

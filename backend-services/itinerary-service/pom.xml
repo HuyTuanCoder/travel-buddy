@@ -46,6 +46,11 @@
         </dependencies>
     </dependencyManagement>
     <dependencies>
+        <!-- Health endpoint for container health checks (/actuator/health, status only) -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
         <!-- gRPC Client Starter -->
         <dependency>
             <groupId>net.devh</groupId>

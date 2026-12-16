@@ -103,7 +103,8 @@ class AuthenticationFilterTest {
   @ParameterizedTest
   @ValueSource(strings = {
       "/auth/login",
-      "/auth/register"
+      "/auth/register",
+      "/actuator/health"
   })
   void doFilter_allowsOpenDoorsWithoutAuthorizationHeader(String openPath)
       throws ServletException, IOException {

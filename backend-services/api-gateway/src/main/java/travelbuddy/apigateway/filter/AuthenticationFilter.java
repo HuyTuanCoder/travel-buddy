@@ -23,8 +23,9 @@ import jakarta.servlet.http.HttpServletRequestWrapper;
 @Component
 public class AuthenticationFilter extends OncePerRequestFilter {
 
-  // The only requests that may arrive without a token: signing in and signing up
-  private static final Set<String> OPEN_DOORS = Set.of("/auth/login", "/auth/register");
+  // The only requests that may arrive without a token: signing in, signing up, and the container health check
+  // (which answers only {"status":"UP"} or DOWN, with no details)
+  private static final Set<String> OPEN_DOORS = Set.of("/auth/login", "/auth/register", "/actuator/health");
 
   // The SSE stream the browser opens for the AI chat of one trip
   private static final String STREAM_PATH = "^/api/v1/ai-stream/chat/[^/]+/stream$";

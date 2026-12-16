@@ -32,6 +32,8 @@ public class SecurityConfig {
             .requestMatchers("/auth/login", "/auth/register").permitAll()
             // The gateway has already checked the token for this one and sends X-User-Id
             .requestMatchers("/auth/password").permitAll()
+            // Container health check: status only, no details
+            .requestMatchers("/actuator/health").permitAll()
             // Any other endpoint in this service requires a valid token
             .anyRequest().authenticated()
         )
