@@ -17,42 +17,31 @@ import ProtectedRoute from '@/components/ProtectedRoute.tsx'
 import { AuthProvider } from '@/contexts/AuthContext.tsx'
 import { CurrentUserProvider } from '@/contexts/CurrentUserContext.tsx'
 import RootLayout from '@/components/layout/RootLayout.tsx'
+import RouteErrorPage, { NotFoundPanel } from '@/components/layout/RouteErrorPage.tsx'
 
 const router = createBrowserRouter([
   {
     element: <RootLayout />,
+    // Last resort: the layout itself (navbar) failed.
+    errorElement: <RouteErrorPage />,
     children: [
       {
-        path: '/',
-        element: <LandingPage />,
-      },
-      {
-        path: '/login',
-        element: <LoginPage />,
-      },
-      {
-        path: '/register',
-        element: <RegisterPage />,
-      },
-      {
-        element: <ProtectedRoute />,
+        // Page errors render here, inside the layout, so the navbar stays usable.
+        errorElement: <RouteErrorPage />,
         children: [
+          { path: '/', element: <LandingPage /> },
+          { path: '/login', element: <LoginPage /> },
+          { path: '/register', element: <RegisterPage /> },
           {
-            path: '/profile',
-            element: <UserProfilePage />,
+            element: <ProtectedRoute />,
+            children: [
+              { path: '/profile', element: <UserProfilePage /> },
+              { path: '/trips', element: <ItineraryListPage /> },
+              { path: '/world', element: <WorldPage /> },
+              { path: '/trips/:id', element: <ItineraryDetailPage /> },
+            ],
           },
-          {
-            path: '/trips',
-            element: <ItineraryListPage />,
-          },
-          {
-            path: '/world',
-            element: <WorldPage />,
-          },
-          {
-            path: '/trips/:id',
-            element: <ItineraryDetailPage />,
-          },
+          { path: '*', element: <NotFoundPanel /> },
         ],
       },
     ],
