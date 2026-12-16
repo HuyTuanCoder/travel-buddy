@@ -103,8 +103,9 @@ services:
     environment:
       JWT_SECRET: ${JWT_SECRET}
       SERVER_PORT: 8000
-      # JVM settings for container
-      JAVA_OPTS: "-Xmx256m -Xms256m"
+      # JVM heap limits. The JVM reads JAVA_TOOL_OPTIONS by itself; JAVA_OPTS was never
+      # read because the image starts "java -jar app.jar" directly.
+      JAVA_TOOL_OPTIONS: "-Xmx256m -Xms256m"
     
     networks:
       - travel-buddy-network
@@ -130,7 +131,7 @@ services:
       SPRING_DATASOURCE_PASSWORD: ${USER_DB_PASSWORD}
       # Service port
       SERVER_PORT: 8001
-      JAVA_OPTS: "-Xmx256m -Xms256m"
+      JAVA_TOOL_OPTIONS: "-Xmx256m -Xms256m"
     
     networks:
       - travel-buddy-network
@@ -156,7 +157,7 @@ services:
       SPRING_DATASOURCE_PASSWORD: ${AUTH_DB_PASSWORD}
       JWT_SECRET: ${JWT_SECRET}
       SERVER_PORT: 8002
-      JAVA_OPTS: "-Xmx256m -Xms256m"
+      JAVA_TOOL_OPTIONS: "-Xmx256m -Xms256m"
     
     networks:
       - travel-buddy-network
@@ -182,7 +183,7 @@ services:
       SPRING_DATASOURCE_PASSWORD: ${EXPENSE_DB_PASSWORD}
       SERVER_PORT: 8003
       ITINERARY_SERVICE_URL: http://itinerary-service:8004
-      JAVA_OPTS: "-Xmx256m -Xms256m"
+      JAVA_TOOL_OPTIONS: "-Xmx256m -Xms256m"
     
     networks:
       - travel-buddy-network
@@ -210,7 +211,7 @@ services:
       GRPC_SERVER_PORT: ${ITINERARY_GRPC_PORT}
       GRPC_CLIENT_LOCATION_SERVICE_ADDRESS: "static://location-service:${LOCATION_GRPC_PORT}"
       GRPC_CLIENT_LOCATION_SERVICE_NEGOTIATION_TYPE: "PLAINTEXT"
-      JAVA_OPTS: "-Xmx256m -Xms256m"
+      JAVA_TOOL_OPTIONS: "-Xmx256m -Xms256m"
     
     networks:
       - travel-buddy-network
@@ -237,7 +238,7 @@ services:
       SERVER_PORT: 8005
       GRPC_SERVER_PORT: ${LOCATION_GRPC_PORT}
       GOOGLE_MAPS_API_KEY: ${GOOGLE_MAPS_API_KEY}
-      JAVA_OPTS: "-Xmx256m -Xms256m"
+      JAVA_TOOL_OPTIONS: "-Xmx256m -Xms256m"
     
     networks:
       - travel-buddy-network
@@ -262,7 +263,7 @@ services:
       SPRING_DATASOURCE_USERNAME: ${NOTIFICATION_DB_USER}
       SPRING_DATASOURCE_PASSWORD: ${NOTIFICATION_DB_PASSWORD}
       SERVER_PORT: 8006
-      JAVA_OPTS: "-Xmx256m -Xms256m"
+      JAVA_TOOL_OPTIONS: "-Xmx256m -Xms256m"
       # Email service configuration (update with real credentials)
       MAIL_HOST: ${MAIL_HOST}
       MAIL_PORT: ${MAIL_PORT}
