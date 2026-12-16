@@ -311,8 +311,8 @@ services:
       - "5672:5672" # AMQP Protocol Port
       - "15672:15672" # Management UI Port
     environment:
-      RABBITMQ_DEFAULT_USER: enterprise_user
-      RABBITMQ_DEFAULT_PASS: enterprise_password
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:?set RABBITMQ_USER in .env}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?set RABBITMQ_PASSWORD in .env}
     networks:
       - travel-buddy-network
 
@@ -333,8 +333,8 @@ services:
     image: postgres:15
     container_name: travel-buddy-langfuse-db
     environment:
-      - POSTGRES_USER=postgres
-      - POSTGRES_PASSWORD=postgres
+      - POSTGRES_USER=${LANGFUSE_DB_USER:?set LANGFUSE_DB_USER in .env}
+      - POSTGRES_PASSWORD=${LANGFUSE_DB_PASSWORD:?set LANGFUSE_DB_PASSWORD in .env}
       - POSTGRES_DB=langfuse
     ports:
       - "5433:5432" # Exposed on 5433 to prevent clash with main Postgres
@@ -351,9 +351,9 @@ services:
     ports:
       - "3000:3000"
     environment:
-      - DATABASE_URL=postgresql://postgres:postgres@langfuse-db:5432/langfuse
-      - NEXTAUTH_SECRET=enterprise_secret_key
-      - SALT=enterprise_salt
+      - DATABASE_URL=postgresql://${LANGFUSE_DB_USER}:${LANGFUSE_DB_PASSWORD}@langfuse-db:5432/langfuse
+      - NEXTAUTH_SECRET=${LANGFUSE_NEXTAUTH_SECRET:?set LANGFUSE_NEXTAUTH_SECRET in .env}
+      - SALT=${LANGFUSE_SALT:?set LANGFUSE_SALT in .env}
       - NEXTAUTH_URL=http://localhost:3000
       - TELEMETRY_ENABLED=false
     networks:
@@ -376,7 +376,7 @@ services:
       - GCP_LOCATION=${GCP_LOCATION}
       - GOOGLE_APPLICATION_CREDENTIALS=/app/gcp-credentials.json
       - REDIS_URL=redis://redis:6379/0
-      - RABBITMQ_URL=amqp://enterprise_user:enterprise_password@rabbitmq:5672//
+      - RABBITMQ_URL=amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672//
       - QDRANT_URL=http://qdrant:6333
       - GOOGLE_MAPS_API_KEY=${GOOGLE_MAPS_API_KEY}
       - ITINERARY_GRPC_URL=itinerary-service:${ITINERARY_GRPC_PORT}
@@ -411,7 +411,7 @@ services:
       - GCP_LOCATION=${GCP_LOCATION}
       - GOOGLE_APPLICATION_CREDENTIALS=/app/gcp-credentials.json
       - REDIS_URL=redis://redis:6379/0
-      - RABBITMQ_URL=amqp://enterprise_user:enterprise_password@rabbitmq:5672//
+      - RABBITMQ_URL=amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672//
       - QDRANT_URL=http://qdrant:6333
       - GOOGLE_MAPS_API_KEY=${GOOGLE_MAPS_API_KEY}
       - ITINERARY_GRPC_URL=itinerary-service:${ITINERARY_GRPC_PORT}
