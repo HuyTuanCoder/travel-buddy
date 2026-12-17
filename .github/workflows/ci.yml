@@ -36,9 +36,13 @@ jobs:
           cache-dependency-path: frontend/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - run: pnpm run lint
-      - run: pnpm test
+      - run: pnpm run test:coverage
       - run: pnpm run test:types
       - run: pnpm run build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: coverage-frontend
+          path: frontend/coverage/coverage-summary.json
 
   java:
     name: Java (${{ matrix.service }})
@@ -67,7 +71,12 @@ jobs:
           java-version: 21
           cache: maven
           cache-dependency-path: backend-services/${{ matrix.service }}/pom.xml
+      # JaCoCo writes target/site/jacoco/jacoco.csv during "test"
       - run: ./mvnw -B test
+      - uses: actions/upload-artifact@v7
+        with:
+          name: coverage-${{ matrix.service }}
+          path: backend-services/${{ matrix.service }}/target/site/jacoco/jacoco.csv
 
   ai-agent:
     name: AI agent (pytest)
@@ -87,4 +96,23 @@ jobs:
       # The gRPC stubs are generated from shared-proto/ and are not committed
       - run: bash scripts/generate_protos.sh
       # Live Gemini evaluations are excluded by the default "-m 'not eval'" in pyproject.toml
-      - run: poetry run pytest -q
+      - run: poetry run pytest -q --cov=src --cov-branch --cov-report=json:coverage.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: coverage-ai-agent
+          path: ai-agent-fastapi/coverage.json
+
+  # One coverage table for the whole repo, shown on the run's Summary page
+  metrics:
+    name: Test metrics
+    needs: [frontend, java, ai-agent]
+    # Still runs when a suite fails, so the parts that passed are reported
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: coverage-*
+          path: reports
+      - run: python3 scripts/metrics.py reports

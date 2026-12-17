@@ -1,0 +1,57 @@
+# Mutation testing: PIT changes the code in small ways ("mutants") and checks
+# that a test fails for each change. Too slow for every push, so it runs only
+# when started by hand: Actions tab > "Mutation testing" > "Run workflow".
+name: Mutation testing
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pit:
+    name: PIT (${{ matrix.service }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The services whose pom.xml sets up PIT
+        service:
+          - api-gateway
+          - auth-service
+          - itinerary-service
+          - location-service
+    defaults:
+      run:
+        working-directory: backend-services/${{ matrix.service }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+          cache-dependency-path: backend-services/${{ matrix.service }}/pom.xml
+      # XML for the metrics table, HTML for reading single mutants; a fixed folder instead of a timestamped one
+      - run: ./mvnw -B test-compile org.pitest:pitest-maven:mutationCoverage -DoutputFormats=XML,HTML -DtimestampedReports=false
+      # Uploaded even when the score is under the pom's threshold and the step fails
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: mutation-${{ matrix.service }}
+          path: backend-services/${{ matrix.service }}/target/pit-reports/
+          if-no-files-found: ignore
+
+  metrics:
+    name: Mutation metrics
+    needs: pit
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: mutation-*
+          path: reports
+      - run: python3 scripts/metrics.py reports

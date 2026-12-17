@@ -11,10 +11,20 @@ from src.agent.tools.draft import (
 )
 from src.core.config import get_llm
 import json
+import math
 from langchain_core.runnables import RunnableConfig
 from src.core.error_handlers import node_error_boundary
 
 logger = structlog.get_logger(__name__)
+
+def _parse_cost(value):
+    """A tool's cost string as a number, like the browser stores it; None when it is empty or not a number."""
+    try:
+        cost = float(value)
+    except (TypeError, ValueError):
+        return None
+    return cost if math.isfinite(cost) else None
+
 
 ALL_TOOLS = [
     search_web, read_webpage, find_and_register_place, search_past_conversations,
@@ -103,7 +113,9 @@ async def call_executor(state: AgentState, config: RunnableConfig):
                         "locationName": action_data.get("name"),
                         "category": action_data.get("stop_type"),
                         "arrivalTime": action_data.get("arrival_time"),
-                        "departureTime": action_data.get("departure_time")
+                        "departureTime": action_data.get("departure_time"),
+                        "userNotes": action_data.get("user_notes") or "",
+                        "estimatedCost": _parse_cost(action_data.get("estimated_cost")),
                     })
             
             elif action == "remove":
@@ -124,6 +136,12 @@ async def call_executor(state: AgentState, config: RunnableConfig):
                                 stop["arrivalTime"] = action_data["arrival_time"]
                             if action_data.get("departure_time"):
                                 stop["departureTime"] = action_data["departure_time"]
+                            # An empty field means "leave unchanged", as in the browser's draft reducer
+                            if action_data.get("user_notes"):
+                                stop["userNotes"] = action_data["user_notes"]
+                            cost = _parse_cost(action_data.get("estimated_cost"))
+                            if cost is not None:
+                                stop["estimatedCost"] = cost
             
             elif action == "move":
                 old_day_num = action_data.get("old_day_number")
