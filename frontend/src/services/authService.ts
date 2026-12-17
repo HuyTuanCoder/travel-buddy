@@ -1,4 +1,5 @@
 import api from './api'
+import { toApiError } from './errors'
 import type {
   ChangePasswordRequest,
   LoginRequest,
@@ -13,8 +14,8 @@ export const registerUser = async (
   try {
     const response = await api.post('/auth/register', payload)
     return response.data as RegisterResponse
-  } catch (error: any) {
-    throw error.response?.data ?? error
+  } catch (error) {
+    throw toApiError(error)
   }
 }
 
@@ -24,8 +25,8 @@ export const loginUser = async (
   try {
     const response = await api.post('/auth/login', payload)
     return response.data as LoginResponse
-  } catch (error: any) {
-    throw error.response?.data ?? error
+  } catch (error) {
+    throw toApiError(error)
   }
 }
 
@@ -33,8 +34,8 @@ export const loginUser = async (
 export const changePassword = async (payload: ChangePasswordRequest): Promise<void> => {
   try {
     await api.put('/auth/password', payload)
-  } catch (error: any) {
-    throw error.response?.data ?? error
+  } catch (error) {
+    throw toApiError(error)
   }
 }
 

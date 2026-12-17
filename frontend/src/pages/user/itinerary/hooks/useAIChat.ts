@@ -1,9 +1,11 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import type { ChatMessage, StreamEvent } from '@/types/chat';
+import type { ItineraryDetailResponse, ModifiedStops } from '@/types/itineraryTypes';
+import type { DraftAction } from '../utils/draftReducer';
 import { chatService } from '@/services/chatService';
 
 interface UseAIChatOptions {
-  onDraftReceived?: (draftData: any[]) => void;
+  onDraftReceived?: (actions: DraftAction[]) => void;
 }
 
 export const useAIChat = (tripId: string, options?: UseAIChatOptions) => {
@@ -14,8 +16,15 @@ export const useAIChat = (tripId: string, options?: UseAIChatOptions) => {
   const eventSourceRef = useRef<EventSource | null>(null);
   
   // Debounce queue for draft updates
-  const draftQueue = useRef<any[]>([]);
+  const draftQueue = useRef<DraftAction[]>([]);
   const draftFrameRef = useRef<number | null>(null);
+
+  // The stream outlives renders, so it reads the newest callback from a ref instead of capturing one.
+  // Updated after each render (not during it), and never a reason to reconnect the stream.
+  const onDraftReceivedRef = useRef(options?.onDraftReceived);
+  useEffect(() => {
+    onDraftReceivedRef.current = options?.onDraftReceived;
+  });
 
   useEffect(() => {
     let mounted = true;
@@ -80,8 +89,8 @@ export const useAIChat = (tripId: string, options?: UseAIChatOptions) => {
 
           case 'draft_update':
             try {
-              let draftData = JSON.parse(data.content);
-              if (options?.onDraftReceived) {
+              const draftData = JSON.parse(data.content);
+              if (onDraftReceivedRef.current) {
                 if (Array.isArray(draftData)) {
                   draftQueue.current.push(...draftData);
                 } else {
@@ -90,8 +99,10 @@ export const useAIChat = (tripId: string, options?: UseAIChatOptions) => {
                 if (!draftFrameRef.current) {
                   draftFrameRef.current = requestAnimationFrame(() => {
                     // Flush the entire queue to the unified reducer at once
-                    if (options.onDraftReceived) {
-                      options.onDraftReceived([...draftQueue.current]);
+                    // Read again at flush time: the callback may have changed since the frame was scheduled
+                    const onDraftReceived = onDraftReceivedRef.current;
+                    if (onDraftReceived) {
+                      onDraftReceived([...draftQueue.current]);
                     }
                     draftQueue.current = [];
                     draftFrameRef.current = null;
@@ -165,7 +176,7 @@ export const useAIChat = (tripId: string, options?: UseAIChatOptions) => {
     };
   }, [connectStream]);
 
-  const sendMessage = useCallback(async (text: string, workspaceDraft?: any, modifiedStops?: any, isDraftMode?: boolean) => {
+  const sendMessage = useCallback(async (text: string, workspaceDraft: ItineraryDetailResponse | null = null, modifiedStops: ModifiedStops = {}, isDraftMode = false) => {
     // Optimistically add user message
     setMessages(prev => [...prev, { id: crypto.randomUUID(), role: 'user', content: text }]);
 
@@ -193,7 +204,7 @@ export const useAIChat = (tripId: string, options?: UseAIChatOptions) => {
 
   const approveDraft = useCallback(async () => {
     // This is now replaced by the global "Save AI Drafts" button in ItineraryDetailPage
-  }, [tripId]);
+  }, []);
 
   return {
     messages,

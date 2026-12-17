@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { Users, Map as MapIcon, ChevronLeft, ChevronRight, Calendar, CalendarPlus, MessageSquare, Lightbulb, Wallet } from 'lucide-react'
 import { APIProvider } from '@vis.gl/react-google-maps'
@@ -103,7 +103,9 @@ export default function ItineraryDetailPage() {
 
   const expenses = useExpenses(id!)
 
-  const [activeTab, setActiveTab] = useState<string>('')
+  const [chosenTab, setChosenTab] = useState<string>('')
+  // The chosen day, or the first one when nothing is chosen yet or the chosen day is gone
+  const activeTab = itinerary?.days.some((d) => d.id === chosenTab) ? chosenTab : (itinerary?.days[0]?.id ?? chosenTab)
   const [openTray, setOpenTray] = useState<string | null>(null)
   
   const [isMembersOpen, setIsMembersOpen] = useState(false)
@@ -122,12 +124,6 @@ export default function ItineraryDetailPage() {
     if (panel === 'map') setIsMapOpen(!isMapOpen)
     if (panel === 'chat') setIsChatOpen(!isChatOpen)
   }
-
-  useEffect(() => {
-    if (itinerary?.days && itinerary.days.length > 0 && !itinerary.days.find(d => d.id === activeTab)) {
-      setActiveTab(itinerary.days[0].id)
-    }
-  }, [itinerary?.days, activeTab])
 
   const onDragEnd = (result: DropResult) => {
     const { source, destination, draggableId, type } = result
@@ -559,7 +555,7 @@ export default function ItineraryDetailPage() {
                         <a
                           key={day.id}
                           href={`#day-${day.id}`}
-                          onClick={() => setActiveTab(day.id)}
+                          onClick={() => setChosenTab(day.id)}
                           className={`pb-1 font-medium text-sm transition-colors relative whitespace-nowrap shrink-0 px-2 mt-1 ${
                             activeTab === day.id ? 'text-blue-600' : 'text-slate-500 hover:text-slate-800'
                           }`}

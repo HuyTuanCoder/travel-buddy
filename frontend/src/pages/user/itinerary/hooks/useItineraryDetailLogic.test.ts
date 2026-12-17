@@ -5,9 +5,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import api from '@/services/api'
 import { apiError, serveTrip } from '@/test/apiMock'
 import { makeMembers, makeTrip } from '@/test/fixtures'
-import type { SuggestionResponse } from '@/types/suggestionTypes'
+import type { BatchUpdateDayRequest } from '@/types/itineraryTypes'
+import type { SuggestionResponse, UpsertSuggestionRequest } from '@/types/suggestionTypes'
 import { itWithJava, javaDto } from '@/test/javaContract'
-import { CurrentUserContext } from '@/contexts/CurrentUserContext'
+import { CurrentUserContext } from '@/contexts/useCurrentUser'
 import { useItineraryDetailLogic } from './useItineraryDetailLogic'
 
 const navigate = vi.hoisted(() => vi.fn())
@@ -304,7 +305,7 @@ describe('with Draft Mode on, nothing is sent until Save', () => {
 
     const [url, body] = mock.post.mock.calls[0]
     expect(url).toBe('/itineraries/trip-1/batch-update')
-    expect(body.days.map((day: any) => day.dayNumber)).toEqual([1, 2])
+    expect(body.days.map((day: BatchUpdateDayRequest) => day.dayNumber)).toEqual([1, 2])
     expect(body.days[0].stops).toMatchObject([{ id: 'b', visitOrder: 1 }])
     expect(hook.current.isDraftMode).toBe(false)
     expect(hook.current.modifiedStops).toEqual({})
@@ -365,7 +366,7 @@ describe('with Draft Mode on, nothing is sent until Save', () => {
     addAiStop(hook)
     await act(() => hook.current.handleDraftSave())
     const { days } = mock.post.mock.calls[0][1]
-    expect(days.map((day: any) => [day.id, day.scheduledDate])).toEqual([['day-1', '2026-12-20'], ['day-2', null]])
+    expect(days.map((day: BatchUpdateDayRequest) => [day.id, day.scheduledDate])).toEqual([['day-1', '2026-12-20'], ['day-2', null]])
     expect(javaDto('BatchUpdateDayRequest').fields).toEqual(expect.arrayContaining(Object.keys(days[0])))
   })
 
@@ -457,7 +458,7 @@ const savedSuggestion = (id: string, extra: Partial<SuggestionResponse>): Sugges
 function serveSuggesting(trip = makeTrip({ role: 'EDITOR', collaborationMode: 'REVIEW' }), existing: SuggestionResponse[] = []) {
   let counter = 0
   serveTrip(api, trip, makeMembers(), existing)
-  mock.post.mockImplementation((url: string, body?: any) => {
+  mock.post.mockImplementation((url: string, body?: UpsertSuggestionRequest) => {
     if (url.endsWith('/suggestions') && body?.kind) {
       return Promise.resolve({
         data: savedSuggestion(body.id ?? `new-${++counter}`, { kind: body.kind, targetId: body.targetId ?? null, content: body.content }),

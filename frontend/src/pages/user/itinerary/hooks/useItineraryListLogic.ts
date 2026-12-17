@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { messageOf } from '@/services/errors'
 import { useNavigate } from 'react-router-dom'
 import {
   createItinerary,
@@ -73,11 +74,11 @@ export function useItineraryListLogic() {
     try {
       const trips = await listItineraries()
       setState({ trips: sortByStartDate(trips), isLoading: false, error: null })
-    } catch (err: any) {
+    } catch (err) {
       setState((prev) => ({
         ...prev,
         isLoading: false,
-        error: err?.message ?? 'Failed to load trips.',
+        error: messageOf(err, 'Failed to load trips.'),
       }))
     }
   }
@@ -104,10 +105,10 @@ export function useItineraryListLogic() {
       await respondToInvitation(invitationId, { action })
       // An accepted trip joins the list below; either way the invitation leaves the inbox
       await Promise.all([fetchInvitations(), action === 'ACCEPTED' ? fetchTrips() : Promise.resolve()])
-    } catch (err: any) {
+    } catch (err) {
       setState((prev) => ({
         ...prev,
-        error: err?.message ?? 'Could not answer the invitation.',
+        error: messageOf(err, 'Could not answer the invitation.'),
       }))
     } finally {
       setRespondingId(null)
@@ -143,10 +144,10 @@ export function useItineraryListLogic() {
 
       // Navigate to the newly created trip
       navigate(`/trips/${created.id}`)
-    } catch (err: any) {
+    } catch (err) {
       setState((prev) => ({
         ...prev,
-        error: err?.message ?? 'Failed to create trip.',
+        error: messageOf(err, 'Failed to create trip.'),
       }))
     } finally {
       setIsCreating(false)
@@ -163,11 +164,11 @@ export function useItineraryListLogic() {
     mark(archived)
     try {
       await setItineraryArchived(itineraryId, archived)
-    } catch (err: any) {
+    } catch (err) {
       mark(!archived)
       setState((prev) => ({
         ...prev,
-        error: err?.message ?? (archived ? 'Could not archive the trip.' : 'Could not restore the trip.'),
+        error: messageOf(err, archived ? 'Could not archive the trip.' : 'Could not restore the trip.'),
       }))
     }
   }
@@ -194,10 +195,10 @@ export function useItineraryListLogic() {
         ...prev,
         trips: prev.trips.filter((t) => t.id !== itineraryId),
       }))
-    } catch (err: any) {
+    } catch (err) {
       setState((prev) => ({
         ...prev,
-        error: err?.message ?? 'Failed to archive trip.',
+        error: messageOf(err, 'Failed to archive trip.'),
       }))
     }
   }

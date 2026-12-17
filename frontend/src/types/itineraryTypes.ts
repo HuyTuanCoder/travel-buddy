@@ -176,3 +176,34 @@ export interface UpdateStopRequest {
 export interface ReorderStopsRequest {
   stopIds: string[]
 }
+
+// ==================== Draft Save ====================
+
+/** One stop of a saved Draft. A stop added in the Draft carries a temporary id the server replaces. */
+export interface BatchUpdateStopRequest {
+  id: string
+  visitOrder: number
+  googlePlaceId: string
+  locationName?: string
+  address?: string
+  stopType: StopType
+  userNotes: string | null
+  arrivalTime: string | null
+  departureTime: string | null
+  estimatedCost: number | null
+}
+
+export interface BatchUpdateDayRequest {
+  id: string
+  dayNumber: number
+  scheduledDate: string | null
+  stops: BatchUpdateStopRequest[]
+}
+
+/** The whole Draft, sent in one request when the person applies it to the trip */
+export interface BatchUpdateItineraryRequest {
+  days: BatchUpdateDayRequest[]
+}
+
+/** Stops changed in a Draft, by id, and who changed them, so the board can mark them */
+export type ModifiedStops = Record<string, { isAiModified?: boolean; isUserModified?: boolean }>

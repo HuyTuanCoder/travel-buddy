@@ -1,5 +1,5 @@
 import { Fragment, useState } from 'react'
-import { Droppable } from '@hello-pangea/dnd'
+import { Droppable, type DraggableProvidedDragHandleProps } from '@hello-pangea/dnd'
 import { RefreshCcw, GripVertical } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -31,7 +31,7 @@ interface DayColumnProps {
   onRestoreDay?: (dayId: string) => void
   onRestoreStop?: (stopId: string) => void
   onHardRemoveStop?: (stopId: string) => void
-  dragHandleProps?: any
+  dragHandleProps?: DraggableProvidedDragHandleProps | null
   /** Set when the person cannot change the trip: the controls grey out and show this on hover */
   readOnlyReason?: string | null
   /** What I am suggesting on this board, so the cards and the header can show it in purple */
@@ -159,7 +159,7 @@ export default function DayColumn({
       <div className="flex-1 overflow-y-auto custom-scrollbar pr-2 -mr-2">
         {/* The drop area exists even with no stops, so one can be dragged onto an empty day */}
         <Droppable droppableId={day.id}>
-          {(provided: any) => (
+          {(provided) => (
             <div
               className="space-y-3 pb-4 min-h-12"
               ref={provided.innerRef}

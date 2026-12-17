@@ -1,4 +1,5 @@
 import api from '../api'
+import { toApiError } from '../errors'
 import type {
   AddDayRequest,
   AddStopRequest,
@@ -20,8 +21,8 @@ export const addDay = async (
       payload,
     )
     return response.data as ItineraryDayResponse
-  } catch (error: any) {
-    throw error.response?.data ?? error
+  } catch (error) {
+    throw toApiError(error)
   }
 }
 
@@ -30,8 +31,8 @@ export const addDay = async (
 export const removeDay = async (dayId: string): Promise<void> => {
   try {
     await api.delete(`/itineraries/days/${dayId}`)
-  } catch (error: any) {
-    throw error.response?.data ?? error
+  } catch (error) {
+    throw toApiError(error)
   }
 }
 
@@ -47,8 +48,8 @@ export const addStop = async (
       payload,
     )
     return response.data as TripStopResponse
-  } catch (error: any) {
-    throw error.response?.data ?? error
+  } catch (error) {
+    throw toApiError(error)
   }
 }
 
@@ -64,8 +65,8 @@ export const updateStop = async (
       payload,
     )
     return response.data as TripStopResponse
-  } catch (error: any) {
-    throw error.response?.data ?? error
+  } catch (error) {
+    throw toApiError(error)
   }
 }
 
@@ -74,8 +75,8 @@ export const updateStop = async (
 export const removeStop = async (stopId: string): Promise<void> => {
   try {
     await api.delete(`/itineraries/stops/${stopId}`)
-  } catch (error: any) {
-    throw error.response?.data ?? error
+  } catch (error) {
+    throw toApiError(error)
   }
 }
 
@@ -91,8 +92,8 @@ export const reorderStops = async (
       payload,
     )
     return response.data as TripStopResponse[]
-  } catch (error: any) {
-    throw error.response?.data ?? error
+  } catch (error) {
+    throw toApiError(error)
   }
 }
 
@@ -108,8 +109,8 @@ export const moveStop = async (
       payload,
     )
     return response.data as TripStopResponse
-  } catch (error: any) {
-    throw error.response?.data ?? error
+  } catch (error) {
+    throw toApiError(error)
   }
 }
 
@@ -121,7 +122,7 @@ export const swapDays = async (
 ): Promise<void> => {
   try {
     await api.put(`/itineraries/${itineraryId}/days/swap`, payload)
-  } catch (error: any) {
-    throw error.response?.data ?? error
+  } catch (error) {
+    throw toApiError(error)
   }
 }

@@ -1,19 +1,20 @@
 import { describe, expect, it } from 'vitest'
 import { makeTrip } from '@/test/fixtures'
-import { applyDraftAction, ensureDayExists } from './draftReducer'
+import type { ItineraryDayResponse, ModifiedStops } from '@/types/itineraryTypes'
+import { applyDraftAction, ensureDayExists, type DraftAction } from './draftReducer'
 
 /** Applies actions to a fresh trip and returns what changed. */
-function run(...actions: any[]) {
-  const draft: any = makeTrip()
-  const modified: any = {}
-  actions.forEach((action) => applyDraftAction(draft, action, modified, draft.id))
+function run(...actions: DraftAction[]) {
+  const draft = makeTrip()
+  const modified: ModifiedStops = {}
+  actions.forEach((action) => applyDraftAction(draft, action, modified))
   return { draft, modified, day1: draft.days[0], day2: draft.days[1] }
 }
 
-const names = (day: any) => day.stops.map((stop: any) => stop.id)
+const names = (day: ItineraryDayResponse) => day.stops.map((stop) => stop.id)
 
 // What the AI service sends (ai-agent-fastapi/src/agent/tools/draft.py): snake_case, "" for "not given".
-const aiAdd = {
+const aiAdd: DraftAction = {
   action: 'add',
   day_number: 1,
   google_place_id: 'place-new',
@@ -24,7 +25,7 @@ const aiAdd = {
   departure_time: '12:00',
   estimated_cost: '15.50',
 }
-const aiUpdate = (changes: object) => ({
+const aiUpdate = (changes: Partial<DraftAction>): DraftAction => ({
   action: 'update',
   day_number: 1,
   google_place_id: 'place-a',
@@ -37,21 +38,21 @@ const aiUpdate = (changes: object) => ({
 
 describe('ensureDayExists', () => {
   it('returns the existing day', () => {
-    const draft: any = makeTrip()
-    expect(ensureDayExists(draft, 2, 'trip-1').id).toBe('day-2')
+    const draft = makeTrip()
+    expect(ensureDayExists(draft, 2)?.id).toBe('day-2')
     expect(draft.days).toHaveLength(2)
   })
 
   it('creates every missing day up to the requested number', () => {
-    const draft: any = makeTrip()
-    expect(ensureDayExists(draft, 4, 'trip-1').dayNumber).toBe(4)
-    expect(draft.days.map((day: any) => day.dayNumber)).toEqual([1, 2, 3, 4])
+    const draft = makeTrip()
+    expect(ensureDayExists(draft, 4)?.dayNumber).toBe(4)
+    expect(draft.days.map((day) => day.dayNumber)).toEqual([1, 2, 3, 4])
   })
 
   it('starts at day 1 on a trip with no days', () => {
-    const draft: any = { days: [] }
-    ensureDayExists(draft, 1, 'trip-1')
-    expect(draft.days.map((day: any) => day.dayNumber)).toEqual([1])
+    const draft = makeTrip({ days: [] })
+    ensureDayExists(draft, 1)
+    expect(draft.days.map((day) => day.dayNumber)).toEqual([1])
   })
 })
 
@@ -147,7 +148,8 @@ describe('AI actions', () => {
 
   it('ignores unknown actions and targets that do not exist', () => {
     const { draft, modified } = run(
-      { action: 'explode' },
+      // Off the contract on purpose: the AI service may send an action this app does not know
+      { action: 'explode' } as unknown as DraftAction,
       { action: 'remove', day_number: 9, google_place_id: 'place-a' },
       { action: 'remove', day_number: 1, google_place_id: 'nope' },
       { action: 'update', day_number: 1, google_place_id: 'nope', user_notes: 'x' },
@@ -175,7 +177,7 @@ describe('AI actions', () => {
 })
 
 describe('manual actions (the page sends camelCase)', () => {
-  const manualAdd = {
+  const manualAdd: DraftAction = {
     action: 'add',
     day_number: 1,
     googlePlaceId: 'place-manual',
@@ -215,6 +217,6 @@ describe('manual actions (the page sends camelCase)', () => {
       { ...manualAdd, id: 'second', googlePlaceId: 'place-other' },
       { action: 'remove', day_number: 1, id: 'second' },
     )
-    expect(day1.stops.find((stop: any) => stop.id === 'second').isDraftDeleted).toBe(true)
+    expect(day1.stops.find((stop) => stop.id === 'second')?.isDraftDeleted).toBe(true)
   })
 })

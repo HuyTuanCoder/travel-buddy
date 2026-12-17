@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import type { AxiosRequestConfig } from 'axios'
+import type { AxiosRequestConfig, AxiosResponse, InternalAxiosRequestConfig } from 'axios'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { applyDraftAction } from '@/pages/user/itinerary/utils/draftReducer'
 import { makeTrip } from '@/test/fixtures'
@@ -19,7 +19,7 @@ import * as timeline from './itinerary/timelineService'
 
 // Axios hands each request to an "adapter" that does the network call. This one only records it.
 let sent: AxiosRequestConfig[] = []
-let respond: (config: AxiosRequestConfig) => Promise<any>
+let respond: (config: InternalAxiosRequestConfig) => Promise<AxiosResponse>
 
 beforeEach(() => {
   sent = []
@@ -30,7 +30,8 @@ beforeEach(() => {
   }
 })
 
-const body = { any: 'value' } as any
+// Stands in for any request body: `never` fits every parameter type
+const body = { any: 'value' } as never
 
 const requests: [string, () => Promise<unknown>, string, string][] = [
   ['registerUser', () => registerUser(body), 'post', '/auth/register'],
@@ -44,8 +45,8 @@ const requests: [string, () => Promise<unknown>, string, string][] = [
   ['setItineraryArchived', () => itinerary.setItineraryArchived('t', true), 'put', '/itineraries/t/archive'],
   ['batchUpdateItinerary', () => itinerary.batchUpdateItinerary('t', body), 'post', '/itineraries/t/batch-update'],
   ['getTripExpenses', () => expenses.getTripExpenses('t'), 'get', '/expenses/trips/t'],
-  ['addExpense', () => expenses.addExpense('t', body as any), 'post', '/expenses/trips/t/items'],
-  ['updateExpense', () => expenses.updateExpense('t', 'e', body as any), 'put', '/expenses/trips/t/items/e'],
+  ['addExpense', () => expenses.addExpense('t', body), 'post', '/expenses/trips/t/items'],
+  ['updateExpense', () => expenses.updateExpense('t', 'e', body), 'put', '/expenses/trips/t/items/e'],
   ['deleteExpense', () => expenses.deleteExpense('t', 'e'), 'delete', '/expenses/trips/t/items/e'],
   ['listDestinations', () => destinations.listDestinations(), 'get', '/itineraries/destinations'],
   ['getMembers', () => members.getMembers('t'), 'get', '/itineraries/t/members'],
@@ -186,8 +187,8 @@ describe('requests match the Java classes that receive them', () => {
 
   // The AI's add tool also allows UNKNOWN (ai-agent-fastapi/src/agent/tools/draft.py).
   itWithJava('[Bug #27] every stop type the AI may send can be saved', () => {
-    const draft: any = makeTrip()
-    applyDraftAction(draft, { action: 'add', day_number: 1, google_place_id: 'p', stop_type: 'UNKNOWN' }, {}, 't')
-    expect(javaEnum('StopType')).toContain(draft.days[0].stops.at(-1).stopType)
+    const draft = makeTrip()
+    applyDraftAction(draft, { action: 'add', day_number: 1, google_place_id: 'p', stop_type: 'UNKNOWN' }, {})
+    expect(javaEnum('StopType')).toContain(draft.days[0].stops.at(-1)?.stopType)
   })
 })

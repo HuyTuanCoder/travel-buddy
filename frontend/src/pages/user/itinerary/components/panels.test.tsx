@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import api from '@/services/api'
 import { serveTrip } from '@/test/apiMock'
 import { FakeEventSource, installFakeStream } from '@/test/fakeEventSource'
-import { makeMembers } from '@/test/fixtures'
+import { makeMembers, makeTrip } from '@/test/fixtures'
 import { useAIChat } from '../hooks/useAIChat'
 import AIChatPanel from './AIChatPanel'
 import MemberPanel from './MemberPanel'
@@ -122,7 +122,7 @@ describe('AI chat panel', () => {
   // The page owns the chat connection and hands it to the panel
   function Chat() {
     const chat = useAIChat('trip-1')
-    return <AIChatPanel chat={chat} workspaceDraft={{ days: [] }} modifiedStops={{}} isDraftMode={false} />
+    return <AIChatPanel chat={chat} workspaceDraft={makeTrip({ days: [] })} modifiedStops={{}} isDraftMode={false} />
   }
 
   async function renderChat() {

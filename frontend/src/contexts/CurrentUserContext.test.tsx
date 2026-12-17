@@ -1,8 +1,10 @@
 import { act, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import api from '@/services/api'
-import { AuthProvider, useAuth } from './AuthContext'
-import { CurrentUserProvider, useCurrentUser } from './CurrentUserContext'
+import { AuthProvider } from './AuthContext'
+import { useAuth } from './useAuth'
+import { CurrentUserProvider } from './CurrentUserContext'
+import { useCurrentUser } from './useCurrentUser'
 
 vi.mock('@/services/api', () => ({ default: { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() } }))
 

@@ -1,12 +1,12 @@
 import api from './api';
-import type { ChatMessage } from '../types/chat';
+import type { ChatDraftPayload, ChatMessage } from '../types/chat';
 
 export const chatService = {
   /**
    * Starts a new chat message processing job on the backend.
-   * We use 'any' for now since the backend is python FastAPI and we expect a 202 Accepted.
+   * The backend answers 202 Accepted and streams the reply separately.
    */
-  sendMessage: async (tripId: string, message: string, workspaceDraft?: any): Promise<void> => {
+  sendMessage: async (tripId: string, message: string, workspaceDraft?: ChatDraftPayload | null): Promise<void> => {
     // Fire and forget, backend drops into RabbitMQ
     await api.post(`/ai/chat`, {
       trip_id: tripId,

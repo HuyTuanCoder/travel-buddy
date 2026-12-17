@@ -59,7 +59,7 @@ export default function StopCard({ stop, index, onUpdate, onRemove, onRestore, o
 
   return (
     <Draggable draggableId={stop.id} index={index} isDragDisabled={!!readOnlyReason}>
-      {(provided: any) => (
+      {(provided, snapshot) => (
         <>
           <div
             ref={provided.innerRef}
@@ -71,7 +71,7 @@ export default function StopCard({ stop, index, onUpdate, onRemove, onRestore, o
               : isDraft
                 ? 'border-dashed border-blue-400 bg-blue-50/50 hover:bg-blue-50'
                 : 'border-slate-100 bg-white hover:border-slate-200 hover:shadow-sm'
-            } ${provided.draggableProps.style?.isDragging ? 'bg-blue-100/80 shadow-md' : ''}`}
+            } ${snapshot.isDragging ? 'bg-blue-100/80 shadow-md' : ''}`}
           >
             {/* If deleted, we allow pointer events ONLY on the restore button overlay */}
             {stop.isDraftDeleted && (onRestore || onHardRemove) && (

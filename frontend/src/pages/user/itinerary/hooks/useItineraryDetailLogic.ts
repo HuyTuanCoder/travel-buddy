@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback, useRef, useMemo } from 'react'
+import { messageOf } from '@/services/errors'
 import { useNavigate } from 'react-router-dom'
-import { useCurrentUser } from '@/contexts/CurrentUserContext'
+import { useCurrentUser } from '@/contexts/useCurrentUser'
 import { getItineraryDetail, updateItinerary, deleteItinerary, batchUpdateItinerary, setItineraryArchived } from '@/services/itinerary/itineraryService'
 import { getMembers, inviteMember, removeMember, updateMemberRole, transferOwnership } from '@/services/itinerary/memberService'
 import { addDay, removeDay, addStop, updateStop, removeStop, reorderStops, moveStop, swapDays } from '@/services/itinerary/timelineService'
@@ -14,7 +15,7 @@ import {
   acceptSuggestion,
   rejectSuggestion,
 } from '@/services/itinerary/suggestionService'
-import { applyDraftAction, renumberStops } from '../utils/draftReducer'
+import { applyDraftAction, renumberStops, type DraftAction } from '../utils/draftReducer'
 import { getPermissions } from '../utils/permissions'
 import type { DatesSaveResult } from '../utils/tripDates'
 import {
@@ -27,6 +28,7 @@ import {
   type PlannedSuggestion,
 } from '../utils/suggestionBoard'
 import type {
+  ItineraryDayResponse,
   ItineraryDetailResponse,
   MemberListResponse,
   UpdateItineraryRequest,
@@ -35,6 +37,7 @@ import type {
   UpdateStopRequest,
   InviteRequest,
   MemberRole,
+  ModifiedStops,
 } from '@/types/itineraryTypes'
 import type { SuggestionResponse } from '@/types/suggestionTypes'
 
@@ -63,7 +66,7 @@ interface DetailState {
   saveStatus: SaveStatus
   /** The sent suggestion being accepted, rejected or withdrawn right now */
   decidingId: string | null
-  modifiedStops: Record<string, { isAiModified?: boolean; isUserModified?: boolean }>
+  modifiedStops: ModifiedStops
   members: MemberListResponse | null
   isLoading: boolean
   error: string | null
@@ -180,14 +183,14 @@ export function useItineraryDetailLogic(itineraryId: string) {
           error: null,
         }
       })
-    } catch (err: any) {
+    } catch (err) {
       setState((prev) => ({
         ...prev,
         isLoading: false,
-        error: err?.message ?? 'Failed to load trip details.',
+        error: messageOf(err, 'Failed to load trip details.'),
       }))
     }
-  }, [itineraryId, navigate])
+  }, [itineraryId])
 
   useEffect(() => {
     fetchDetail()
@@ -200,10 +203,10 @@ export function useItineraryDetailLogic(itineraryId: string) {
     try {
       await updateItinerary(itineraryId, payload)
       await fetchDetail() // Refetch to sync all nested data
-    } catch (err: any) {
+    } catch (err) {
       setState((prev) => ({
         ...prev,
-        error: err?.message ?? 'Failed to update trip.',
+        error: messageOf(err, 'Failed to update trip.'),
       }))
     }
   }
@@ -213,10 +216,10 @@ export function useItineraryDetailLogic(itineraryId: string) {
     try {
       await setItineraryArchived(itineraryId, archived)
       await fetchDetail()
-    } catch (err: any) {
+    } catch (err) {
       setState((prev) => ({
         ...prev,
-        error: err?.message ?? (archived ? 'Could not archive the trip.' : 'Could not restore the trip.'),
+        error: messageOf(err, archived ? 'Could not archive the trip.' : 'Could not restore the trip.'),
       }))
     }
   }
@@ -228,9 +231,11 @@ export function useItineraryDetailLogic(itineraryId: string) {
       await updateItinerary(itineraryId, payload)
       await fetchDetail() // The days changed with the dates
       return { kind: 'saved' }
-    } catch (err: any) {
-      if (Array.isArray(err?.daysWithStops)) return { kind: 'needs-confirmation', dayNumbers: err.daysWithStops }
-      return { kind: 'failed', message: err?.message ?? 'Could not change the dates.' }
+    } catch (err) {
+      // The 409 body names the days that would lose their stops
+      const daysWithStops = (err as { daysWithStops?: unknown } | null)?.daysWithStops
+      if (Array.isArray(daysWithStops)) return { kind: 'needs-confirmation', dayNumbers: daysWithStops }
+      return { kind: 'failed', message: messageOf(err, 'Could not change the dates.') }
     }
   }
 
@@ -239,10 +244,10 @@ export function useItineraryDetailLogic(itineraryId: string) {
     try {
       await deleteItinerary(itineraryId)
       navigate('/trips')
-    } catch (err: any) {
+    } catch (err) {
       setState((prev) => ({
         ...prev,
-        error: err?.message ?? 'Failed to delete trip.',
+        error: messageOf(err, 'Failed to delete trip.'),
       }))
     }
   }
@@ -254,14 +259,13 @@ export function useItineraryDetailLogic(itineraryId: string) {
     if (isStaged(state)) {
       setState(prev => {
         if (!prev.draftItinerary) return prev
-        const newDraft = JSON.parse(JSON.stringify(prev.draftItinerary))
-        const tempDay = {
+        const newDraft = clone(prev.draftItinerary)
+        const tempDay: ItineraryDayResponse = {
           id: `temp-day-${Date.now()}`,
-          itineraryId,
           // Not the day count: after a removal that would repeat an existing number
-          dayNumber: Math.max(0, ...newDraft.days.map((d: any) => d.dayNumber)) + 1,
-          scheduledDate: payload.scheduledDate,
-          stops: []
+          dayNumber: Math.max(0, ...newDraft.days.map((d) => d.dayNumber)) + 1,
+          scheduledDate: payload.scheduledDate ?? null,
+          stops: [],
         }
         newDraft.days.push(tempDay)
         return { ...prev, draftItinerary: newDraft }
@@ -272,10 +276,10 @@ export function useItineraryDetailLogic(itineraryId: string) {
     try {
       await addDay(itineraryId, payload)
       await fetchDetail()
-    } catch (err: any) {
+    } catch (err) {
       setState((prev) => ({
         ...prev,
-        error: err?.message ?? 'Failed to add day.',
+        error: messageOf(err, 'Failed to add day.'),
       }))
     }
   }
@@ -285,13 +289,14 @@ export function useItineraryDetailLogic(itineraryId: string) {
     if (isStaged(state)) {
       setState(prev => {
         if (!prev.draftItinerary) return prev
-        const newDraft = JSON.parse(JSON.stringify(prev.draftItinerary))
+        const newDraft = clone(prev.draftItinerary)
         const existsOnServer = prev.itinerary?.days.some((d) => d.id === dayId)
         if (isSuggesting(prev) && existsOnServer) {
           // A suggested removal stays on the board as a ghost, so it can be undone
-          newDraft.days.find((d: any) => d.id === dayId).isDraftDeleted = true
+          const ghost = newDraft.days.find((d) => d.id === dayId)
+          if (ghost) ghost.isDraftDeleted = true
         } else {
-          newDraft.days = newDraft.days.filter((d: any) => d.id !== dayId)
+          newDraft.days = newDraft.days.filter((d) => d.id !== dayId)
         }
         return { ...prev, draftItinerary: newDraft }
       })
@@ -301,10 +306,10 @@ export function useItineraryDetailLogic(itineraryId: string) {
     try {
       await removeDay(dayId)
       await fetchDetail()
-    } catch (err: any) {
+    } catch (err) {
       setState((prev) => ({
         ...prev,
-        error: err?.message ?? 'Failed to remove day.',
+        error: messageOf(err, 'Failed to remove day.'),
       }))
     }
   }
@@ -317,10 +322,10 @@ export function useItineraryDetailLogic(itineraryId: string) {
       await addStop(dayId, payload)
       setAddStopDayId(null) // Close the add-stop form
       await fetchDetail()
-    } catch (err: any) {
+    } catch (err) {
       setState((prev) => ({
         ...prev,
-        error: err?.message ?? 'Failed to add stop.',
+        error: messageOf(err, 'Failed to add stop.'),
       }))
     }
   }
@@ -330,10 +335,10 @@ export function useItineraryDetailLogic(itineraryId: string) {
     try {
       await updateStop(stopId, payload)
       await fetchDetail()
-    } catch (err: any) {
+    } catch (err) {
       setState((prev) => ({
         ...prev,
-        error: err?.message ?? 'Failed to update stop.',
+        error: messageOf(err, 'Failed to update stop.'),
       }))
     }
   }
@@ -343,10 +348,10 @@ export function useItineraryDetailLogic(itineraryId: string) {
     try {
       await removeStop(stopId)
       await fetchDetail()
-    } catch (err: any) {
+    } catch (err) {
       setState((prev) => ({
         ...prev,
-        error: err?.message ?? 'Failed to remove stop.',
+        error: messageOf(err, 'Failed to remove stop.'),
       }))
     }
   }
@@ -364,7 +369,7 @@ export function useItineraryDetailLogic(itineraryId: string) {
       try {
         await write()
         // Do NOT fetchDetail() here to avoid breaking the user's flow. Silent success!
-      } catch (err: any) {
+      } catch (err) {
         failedWritesRef.current += 1
         console.error('Saving a drag failed, reverting.', err)
         await fetchDetail() // Revert to source of truth on error
@@ -416,15 +421,15 @@ export function useItineraryDetailLogic(itineraryId: string) {
       const targetItinerary = isStaged(prev) ? prev.draftItinerary : prev.itinerary;
       if (!targetItinerary) return prev;
       
-      const newItin = JSON.parse(JSON.stringify(targetItinerary));
-      const dayAIndex = newItin.days.findIndex((d: any) => d.dayNumber === dayA);
-      const dayBIndex = newItin.days.findIndex((d: any) => d.dayNumber === dayB);
+      const newItin = clone(targetItinerary);
+      const dayAIndex = newItin.days.findIndex((d) => d.dayNumber === dayA);
+      const dayBIndex = newItin.days.findIndex((d) => d.dayNumber === dayB);
       if (dayAIndex !== -1 && dayBIndex !== -1) {
         const temp = newItin.days[dayAIndex].dayNumber;
         newItin.days[dayAIndex].dayNumber = newItin.days[dayBIndex].dayNumber;
         newItin.days[dayBIndex].dayNumber = temp;
       }
-      newItin.days.sort((a: any, b: any) => a.dayNumber - b.dayNumber);
+      newItin.days.sort((a, b) => a.dayNumber - b.dayNumber);
 
       return isStaged(prev)
         ? { ...prev, draftItinerary: newItin }
@@ -458,7 +463,7 @@ export function useItineraryDetailLogic(itineraryId: string) {
     setState((prev) => {
       if (!prev.draftItinerary) return prev
       
-      const newDraft = JSON.parse(JSON.stringify(prev.draftItinerary))
+      const newDraft = clone(prev.draftItinerary)
       updater(newDraft)
 
       const newModifiedStops = { ...prev.modifiedStops }
@@ -475,29 +480,29 @@ export function useItineraryDetailLogic(itineraryId: string) {
 
 
   // Unified React Draft Dispatcher
-  const dispatchDraftActions = useCallback((actions: any[]) => {
+  const dispatchDraftActions = useCallback((actions: DraftAction[]) => {
     setState((prev) => {
       if (!prev.draftItinerary) return prev;
-      const newDraft = JSON.parse(JSON.stringify(prev.draftItinerary));
+      const newDraft = clone(prev.draftItinerary);
       const newModifiedStops = { ...prev.modifiedStops };
 
       for (const action of actions) {
-        applyDraftAction(newDraft, action, newModifiedStops, itineraryId);
+        applyDraftAction(newDraft, action, newModifiedStops);
       }
 
       // Sort days by dayNumber so UI reflects swaps properly
-      newDraft.days.sort((a: any, b: any) => a.dayNumber - b.dayNumber);
+      newDraft.days.sort((a, b) => a.dayNumber - b.dayNumber);
 
       // While Suggesting the changes are suggestions; otherwise they open a Draft
       return { ...prev, isDraftMode: prev.isDraftMode || !isSuggesting(prev), draftItinerary: newDraft, modifiedStops: newModifiedStops };
     });
-  }, [itineraryId]);
+  }, []);
 
   // Discard all local drafts and revert to pristine DB state
   const handleDraftDiscard = () => {
     setState((prev) => ({
       ...prev,
-      draftItinerary: prev.itinerary ? JSON.parse(JSON.stringify(prev.itinerary)) : null,
+      draftItinerary: prev.itinerary ? clone(prev.itinerary) : null,
       isDraftMode: false,
       modifiedStops: {}
     }))
@@ -510,17 +515,17 @@ export function useItineraryDetailLogic(itineraryId: string) {
     setState((prev) => ({ ...prev, isLoading: true, error: null }))
     try {
       // 1. Strip Ghosts
-      const validDays = state.draftItinerary.days.filter((d: any) => !d.isDraftDeleted);
+      const validDays = state.draftItinerary.days.filter((d) => !d.isDraftDeleted);
 
       // 2. Re-Index Days and Stops
       const payload = {
-        days: validDays.map((day: any, dayIndex: number) => {
-          const validStops = day.stops.filter((s: any) => !s.isDraftDeleted);
+        days: validDays.map((day, dayIndex) => {
+          const validStops = day.stops.filter((s) => !s.isDraftDeleted);
           return {
             id: day.id,
             dayNumber: dayIndex + 1, // Force sequence!
             scheduledDate: day.scheduledDate,
-            stops: validStops.map((stop: any, stopIndex: number) => ({
+            stops: validStops.map((stop, stopIndex) => ({
               id: stop.id,
               visitOrder: stopIndex + 1, // Force sequence!
               googlePlaceId: stop.googlePlaceId,
@@ -540,17 +545,17 @@ export function useItineraryDetailLogic(itineraryId: string) {
       setState((prev) => ({
         ...prev,
         itinerary: updatedDetail,
-        draftItinerary: JSON.parse(JSON.stringify(updatedDetail)),
+        draftItinerary: clone(updatedDetail),
         isDraftMode: false,
         modifiedStops: {},
         isLoading: false,
       }))
-    } catch (err: any) {
+    } catch (err) {
       console.error('Failed to save drafts:', err)
       setState((prev) => ({
         ...prev,
         isLoading: false,
-        error: err.message || 'Failed to save drafts.',
+        error: messageOf(err, 'Failed to save drafts.'),
       }))
     }
   }
@@ -560,8 +565,9 @@ export function useItineraryDetailLogic(itineraryId: string) {
   /**
    * Makes the server's suggestions match a set of planned ones: deletes what the board dropped (a sent one is
    * withdrawn first), creates and updates the rest. Returns the suggestions as they now stand.
+   * Reads state through refs, so it stays the same function across renders and the autosave below keeps its timer.
    */
-  const savePlan = async (planned: PlannedSuggestion[]): Promise<SuggestionResponse[]> => {
+  const savePlan = useCallback(async (planned: PlannedSuggestion[]): Promise<SuggestionResponse[]> => {
     const current = stateRef.current.suggestions
     const plan = planSync(planned, current, createdRef.current)
     if (plan.upserts.length === 0 && plan.deletes.length === 0) return current
@@ -585,17 +591,17 @@ export function useItineraryDetailLogic(itineraryId: string) {
         latest = [...latest.filter((suggestion) => suggestion.id !== saved.id), saved]
       }
       setState((prev) => ({ ...prev, suggestions: latest, saveStatus: 'saved' }))
-    } catch (err: any) {
+    } catch (err) {
       // What did get saved stays known, so the next try does not create it twice
       setState((prev) => ({
         ...prev,
         suggestions: latest,
         saveStatus: 'error',
-        error: err?.message ?? 'Failed to save your suggestions.',
+        error: messageOf(err, 'Failed to save your suggestions.'),
       }))
     }
     return latest
-  }
+  }, [itineraryId])
 
   /** Saves what the board stands for. Queued, so saves never overlap. */
   const saveSuggestions = useCallback((): Promise<void> => {
@@ -605,7 +611,7 @@ export function useItineraryDetailLogic(itineraryId: string) {
       await savePlan(diffBoard(current.itinerary, current.draftItinerary))
     }).catch(keepQueueAlive)
     return saveQueueRef.current
-  }, [itineraryId])
+  }, [savePlan])
 
   const suggesting = isSuggesting(state)
 
@@ -668,8 +674,8 @@ export function useItineraryDetailLogic(itineraryId: string) {
     try {
       await sendSuggestions(itineraryId)
       await reloadSuggestions()
-    } catch (err: any) {
-      setState((prev) => ({ ...prev, error: err?.message ?? 'Failed to send your suggestions.' }))
+    } catch (err) {
+      setState((prev) => ({ ...prev, error: messageOf(err, 'Failed to send your suggestions.') }))
     }
   }
 
@@ -679,8 +685,8 @@ export function useItineraryDetailLogic(itineraryId: string) {
     try {
       await discardUnsentSuggestions(itineraryId)
       await reloadSuggestions()
-    } catch (err: any) {
-      setState((prev) => ({ ...prev, error: err?.message ?? 'Failed to discard your suggestions.' }))
+    } catch (err) {
+      setState((prev) => ({ ...prev, error: messageOf(err, 'Failed to discard your suggestions.') }))
     }
   }
 
@@ -717,8 +723,8 @@ export function useItineraryDetailLogic(itineraryId: string) {
     let failure: string | null = null
     try {
       await (decision === 'accept' ? acceptSuggestion : rejectSuggestion)(suggestionId)
-    } catch (err: any) {
-      failure = err?.message ?? `Failed to ${decision} the suggestion.`
+    } catch (err) {
+      failure = messageOf(err, `Failed to ${decision} the suggestion.`)
     }
     await fetchDetail() // clears the error banner, so the failure is shown after it
     setState((prev) => ({ ...prev, decidingId: null, error: failure ?? prev.error }))
@@ -731,8 +737,8 @@ export function useItineraryDetailLogic(itineraryId: string) {
       await saveSuggestions()
       await withdrawSuggestion(suggestionId)
       await reloadSuggestions()
-    } catch (err: any) {
-      setState((prev) => ({ ...prev, error: err?.message ?? 'Failed to withdraw the suggestion.' }))
+    } catch (err) {
+      setState((prev) => ({ ...prev, error: messageOf(err, 'Failed to withdraw the suggestion.') }))
     }
     setState((prev) => ({ ...prev, decidingId: null }))
   }
@@ -756,10 +762,10 @@ export function useItineraryDetailLogic(itineraryId: string) {
       // Refetch members to show the new pending invitation
       const memberList = await getMembers(itineraryId)
       setState((prev) => ({ ...prev, members: memberList }))
-    } catch (err: any) {
+    } catch (err) {
       setState((prev) => ({
         ...prev,
-        error: err?.message ?? 'Failed to invite member.',
+        error: messageOf(err, 'Failed to invite member.'),
       }))
     }
   }
@@ -775,10 +781,10 @@ export function useItineraryDetailLogic(itineraryId: string) {
       }
       const memberList = await getMembers(itineraryId)
       setState((prev) => ({ ...prev, members: memberList }))
-    } catch (err: any) {
+    } catch (err) {
       setState((prev) => ({
         ...prev,
-        error: err?.message ?? 'Failed to remove member.',
+        error: messageOf(err, 'Failed to remove member.'),
       }))
     }
   }
@@ -789,10 +795,10 @@ export function useItineraryDetailLogic(itineraryId: string) {
       await updateMemberRole(itineraryId, targetUserId, role)
       const memberList = await getMembers(itineraryId)
       setState((prev) => ({ ...prev, members: memberList }))
-    } catch (err: any) {
+    } catch (err) {
       setState((prev) => ({
         ...prev,
-        error: err?.message ?? 'Failed to update member role.',
+        error: messageOf(err, 'Failed to update member role.'),
       }))
     }
   }
@@ -803,10 +809,10 @@ export function useItineraryDetailLogic(itineraryId: string) {
       await transferOwnership(itineraryId, targetUserId)
       const memberList = await getMembers(itineraryId)
       setState((prev) => ({ ...prev, members: memberList }))
-    } catch (err: any) {
+    } catch (err) {
       setState((prev) => ({
         ...prev,
-        error: err?.message ?? 'Failed to transfer ownership.',
+        error: messageOf(err, 'Failed to transfer ownership.'),
       }))
     }
   }

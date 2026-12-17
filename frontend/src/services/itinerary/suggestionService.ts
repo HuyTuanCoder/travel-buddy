@@ -1,4 +1,5 @@
 import api from '../api'
+import { toApiError } from '../errors'
 import type { SuggestionResponse, UpsertSuggestionRequest } from '@/types/suggestionTypes'
 
 // ==================== GET /itineraries/{id}/suggestions ====================
@@ -8,8 +9,8 @@ export const listSuggestions = async (itineraryId: string): Promise<SuggestionRe
   try {
     const response = await api.get(`/itineraries/${itineraryId}/suggestions`)
     return response.data as SuggestionResponse[]
-  } catch (error: any) {
-    throw error.response?.data ?? error
+  } catch (error) {
+    throw toApiError(error)
   }
 }
 
@@ -23,8 +24,8 @@ export const upsertSuggestion = async (
   try {
     const response = await api.post(`/itineraries/${itineraryId}/suggestions`, payload)
     return response.data as SuggestionResponse
-  } catch (error: any) {
-    throw error.response?.data ?? error
+  } catch (error) {
+    throw toApiError(error)
   }
 }
 
@@ -35,8 +36,8 @@ export const sendSuggestions = async (itineraryId: string): Promise<SuggestionRe
   try {
     const response = await api.post(`/itineraries/${itineraryId}/suggestions/send`)
     return response.data as SuggestionResponse[]
-  } catch (error: any) {
-    throw error.response?.data ?? error
+  } catch (error) {
+    throw toApiError(error)
   }
 }
 
@@ -46,8 +47,8 @@ export const sendSuggestions = async (itineraryId: string): Promise<SuggestionRe
 export const discardUnsentSuggestions = async (itineraryId: string): Promise<void> => {
   try {
     await api.delete(`/itineraries/${itineraryId}/suggestions/unsent`)
-  } catch (error: any) {
-    throw error.response?.data ?? error
+  } catch (error) {
+    throw toApiError(error)
   }
 }
 
@@ -57,8 +58,8 @@ export const withdrawSuggestion = async (suggestionId: string): Promise<Suggesti
   try {
     const response = await api.post(`/itineraries/suggestions/${suggestionId}/withdraw`)
     return response.data as SuggestionResponse
-  } catch (error: any) {
-    throw error.response?.data ?? error
+  } catch (error) {
+    throw toApiError(error)
   }
 }
 
@@ -68,8 +69,8 @@ export const withdrawSuggestion = async (suggestionId: string): Promise<Suggesti
 export const deleteSuggestion = async (suggestionId: string): Promise<void> => {
   try {
     await api.delete(`/itineraries/suggestions/${suggestionId}`)
-  } catch (error: any) {
-    throw error.response?.data ?? error
+  } catch (error) {
+    throw toApiError(error)
   }
 }
 
@@ -80,8 +81,8 @@ export const acceptSuggestion = async (suggestionId: string): Promise<Suggestion
   try {
     const response = await api.post(`/itineraries/suggestions/${suggestionId}/accept`)
     return response.data as SuggestionResponse
-  } catch (error: any) {
-    throw error.response?.data ?? error
+  } catch (error) {
+    throw toApiError(error)
   }
 }
 
@@ -89,7 +90,7 @@ export const rejectSuggestion = async (suggestionId: string): Promise<Suggestion
   try {
     const response = await api.post(`/itineraries/suggestions/${suggestionId}/reject`)
     return response.data as SuggestionResponse
-  } catch (error: any) {
-    throw error.response?.data ?? error
+  } catch (error) {
+    throw toApiError(error)
   }
 }

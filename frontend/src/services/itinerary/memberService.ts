@@ -1,4 +1,5 @@
 import api from '../api'
+import { toApiError } from '../errors'
 import type {
   InviteRequest,
   InvitationActionRequest,
@@ -16,8 +17,8 @@ export const getMembers = async (
   try {
     const response = await api.get(`/itineraries/${itineraryId}/members`)
     return response.data as MemberListResponse
-  } catch (error: any) {
-    throw error.response?.data ?? error
+  } catch (error) {
+    throw toApiError(error)
   }
 }
 
@@ -28,8 +29,8 @@ export const listPendingInvitations = async (): Promise<PendingInvitationRespons
   try {
     const response = await api.get('/itineraries/invitations/pending')
     return response.data as PendingInvitationResponse[]
-  } catch (error: any) {
-    throw error.response?.data ?? error
+  } catch (error) {
+    throw toApiError(error)
   }
 }
 
@@ -45,8 +46,8 @@ export const inviteMember = async (
       payload,
     )
     return response.data as InvitationResponse
-  } catch (error: any) {
-    throw error.response?.data ?? error
+  } catch (error) {
+    throw toApiError(error)
   }
 }
 
@@ -62,8 +63,8 @@ export const respondToInvitation = async (
       payload,
     )
     return response.data
-  } catch (error: any) {
-    throw error.response?.data ?? error
+  } catch (error) {
+    throw toApiError(error)
   }
 }
 
@@ -77,8 +78,8 @@ export const removeMember = async (
     await api.delete(
       `/itineraries/${itineraryId}/members/${targetUserId}`,
     )
-  } catch (error: any) {
-    throw error.response?.data ?? error
+  } catch (error) {
+    throw toApiError(error)
   }
 }
 
@@ -95,8 +96,8 @@ export const updateMemberRole = async (
       { role },
     )
     return response.data as ItineraryMemberResponse
-  } catch (error: any) {
-    throw error.response?.data ?? error
+  } catch (error) {
+    throw toApiError(error)
   }
 }
 
@@ -111,7 +112,7 @@ export const transferOwnership = async (
       `/itineraries/${itineraryId}/members/${targetUserId}/transfer-ownership`,
     )
     return response.data as ItineraryMemberResponse
-  } catch (error: any) {
-    throw error.response?.data ?? error
+  } catch (error) {
+    throw toApiError(error)
   }
 }

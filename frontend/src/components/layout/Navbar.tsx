@@ -1,7 +1,7 @@
 import { Link, useNavigate } from 'react-router-dom'
 import { Plane, LogOut, Settings, User } from 'lucide-react'
-import { useAuth } from '@/contexts/AuthContext'
-import { useCurrentUser } from '@/contexts/CurrentUserContext'
+import { useAuth } from '@/contexts/useAuth'
+import { useCurrentUser } from '@/contexts/useCurrentUser'
 
 export default function Navbar() {
   const { isAuthenticated, user, clearAuth } = useAuth()

@@ -1,19 +1,6 @@
-import React, { createContext, useContext, useEffect, useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { SESSION_EXPIRED, clearStoredSession } from '@/utils/session'
-
-type AuthUser = {
-  email: string
-}
-
-type AuthContextValue = {
-  isAuthenticated: boolean
-  user: AuthUser | null
-  accessToken: string | null
-  setAuth: (token: string, user: AuthUser) => void
-  clearAuth: () => void
-}
-
-const AuthContext = createContext<AuthContextValue | undefined>(undefined)
+import { AuthContext, type AuthUser } from './useAuth'
 
 /** Browser storage can hold anything; a damaged entry must not stop the app from loading. */
 function readStoredUser(): AuthUser | null {
@@ -62,12 +49,4 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
-}
-
-export function useAuth() {
-  const context = useContext(AuthContext)
-  if (!context) {
-    throw new Error('useAuth must be used within AuthProvider')
-  }
-  return context
 }

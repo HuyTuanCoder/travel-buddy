@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import api from '@/services/api'
 import { serveTrip } from '@/test/apiMock'
 import { FakeEventSource, installFakeStream } from '@/test/fakeEventSource'
+import { makeTrip } from '@/test/fixtures'
 import { useAIChat } from './useAIChat'
 
 vi.mock('@/services/api', () => ({ default: { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() } }))
@@ -154,15 +155,16 @@ describe('sending', () => {
 
   it('shows the message and sends no draft with Draft Mode off', async () => {
     const { result } = await ready()
-    await act(() => result.current.sendMessage('Plan day 1', { days: [] }, {}, false))
+    await act(() => result.current.sendMessage('Plan day 1', makeTrip(), {}, false))
     expect(result.current.messages).toMatchObject([{ role: 'user', content: 'Plan day 1' }])
     expect(mock.post).toHaveBeenCalledWith('/ai/chat', { trip_id: 'trip-1', message: 'Plan day 1', itinerary_draft: null })
   })
 
   it('sends the draft and its change marks with Draft Mode on', async () => {
     const { result } = await ready()
-    await act(() => result.current.sendMessage('Hi', { days: [] }, { a: { isAiModified: true } }, true))
-    expect(mock.post.mock.calls[0][1].itinerary_draft).toEqual({ itinerary: { days: [] }, metadata: { a: { isAiModified: true } } })
+    const draft = makeTrip()
+    await act(() => result.current.sendMessage('Hi', draft, { a: { isAiModified: true } }, true))
+    expect(mock.post.mock.calls[0][1].itinerary_draft).toEqual({ itinerary: draft, metadata: { a: { isAiModified: true } } })
   })
 
   it('says so when the AI service cannot be reached', async () => {

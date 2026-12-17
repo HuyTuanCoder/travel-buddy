@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { makeStop, makeTrip } from '@/test/fixtures'
 import type { ItineraryDetailResponse } from '@/types/itineraryTypes'
 import type { SuggestionResponse, SuggestionStatus } from '@/types/suggestionTypes'
-import { applyDraftAction } from './draftReducer'
+import { applyDraftAction, type DraftAction } from './draftReducer'
 import {
   boardMarks,
   countUnsent,
@@ -57,9 +57,9 @@ const saved = (item: PlannedSuggestion, extra: Partial<SuggestionResponse> = {})
 }
 
 /** Edits a copy of the trip the way the page does, through the draft reducer. */
-const edit = (itinerary: ItineraryDetailResponse, actions: object[], from = itinerary) => {
+const edit = (itinerary: ItineraryDetailResponse, actions: DraftAction[], from = itinerary) => {
   const board = JSON.parse(JSON.stringify(from)) as ItineraryDetailResponse
-  for (const action of actions) applyDraftAction(board, action, {}, 'trip-1')
+  for (const action of actions) applyDraftAction(board, action, {})
   return board
 }
 
@@ -231,7 +231,7 @@ describe('deriveBoard', () => {
 
 describe('the board and its suggestions agree', () => {
   // Whatever the person does, saving it and loading it back must give the same suggestions
-  const roundTrips = (actions: object[]) => {
+  const roundTrips = (actions: DraftAction[]) => {
     const itinerary = trip()
     const planned = diffBoard(itinerary, edit(itinerary, actions))
     expect(planned.length).toBeGreaterThan(0)

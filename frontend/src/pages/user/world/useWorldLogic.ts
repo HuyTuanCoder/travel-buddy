@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { messageOf } from '@/services/errors'
 import { listDestinations } from '@/services/itinerary/destinationService'
 import type { Destination } from '@/types/destinationTypes'
 import { filterAndSort, summarize, type Show, type SortBy } from './utils/destinations'
@@ -20,8 +21,8 @@ export function useWorldLogic() {
       .then((loaded) => {
         if (!cancelled) setDestinations(Array.isArray(loaded) ? loaded : [])
       })
-      .catch((err: any) => {
-        if (!cancelled) setError(err?.message ?? 'Could not load your places.')
+      .catch((err: unknown) => {
+        if (!cancelled) setError(messageOf(err, 'Could not load your places.'))
       })
       .finally(() => {
         if (!cancelled) setIsLoading(false)

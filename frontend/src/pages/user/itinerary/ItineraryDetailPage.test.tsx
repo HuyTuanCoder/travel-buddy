@@ -7,7 +7,7 @@ import api from '@/services/api'
 import { apiError, serveTrip } from '@/test/apiMock'
 import { FakeEventSource, installFakeStream } from '@/test/fakeEventSource'
 import { makeMembers, makeTrip } from '@/test/fixtures'
-import type { SuggestionResponse } from '@/types/suggestionTypes'
+import type { SuggestionResponse, UpsertSuggestionRequest } from '@/types/suggestionTypes'
 import { itWithJava, javaEnum } from '@/test/javaContract'
 import ItineraryDetailPage from './ItineraryDetailPage'
 
@@ -383,7 +383,7 @@ describe('trip page', () => {
   describe('editing and suggesting', () => {
     /** The server saves each suggestion as sent and gives it an id. */
     const acceptSuggestions = () =>
-      mock.post.mockImplementation((url: string, body?: any) =>
+      mock.post.mockImplementation((url: string, body?: UpsertSuggestionRequest) =>
         Promise.resolve({
           data: url.endsWith('/suggestions') && body?.kind
             ? { id: 'sg-1', mine: true, status: 'UNSENT', hasUnsentChanges: false, sentContent: null, ...body }

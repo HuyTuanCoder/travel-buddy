@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { messageOf } from '@/services/errors'
 import { Bed, Pencil, Receipt, ShoppingBag, Ticket, Trash2, TrainFront, Utensils, type LucideIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -73,8 +74,8 @@ export default function ExpensesPanel({ data, status, members, currentUserId, ro
     setDeleteError(null)
     try {
       await onRemove(deleting.id)
-    } catch (err: any) {
-      setDeleteError(err?.message ?? 'Could not delete the expense.')
+    } catch (err) {
+      setDeleteError(messageOf(err, 'Could not delete the expense.'))
     }
   }
 

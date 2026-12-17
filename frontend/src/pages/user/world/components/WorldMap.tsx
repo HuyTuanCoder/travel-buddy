@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { AdvancedMarker, Map, useMap } from '@vis.gl/react-google-maps'
 import { Maximize2 } from 'lucide-react'
 import type { Destination } from '@/types/destinationTypes'
@@ -34,22 +34,28 @@ export default function WorldMap({ destinations, selectedId, onSelect }: Props) 
     map.fitBounds(bounds, { top: 80, right: 80, bottom: 80, left: 80 })
   }
 
-  // Fit once when the places arrive; searching or filtering must not undo the person's panning
+  // Fit once when the places arrive; searching or filtering must not undo the person's panning.
+  // An effect event reads the latest places without the places being a reason to run again.
   const fitted = useRef(false)
-  useEffect(() => {
+  const fitOnce = useEffectEvent(() => {
     if (!map || fitted.current || pinned.length === 0) return
     fitted.current = true
     fitAll()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  })
+  useEffect(() => {
+    fitOnce()
   }, [map, pinned.length])
 
-  // Fly to the chosen place, zooming in only if the view is still wide
-  useEffect(() => {
-    const target = pinned.find((d) => d.placeId === selectedId)
+  // Fly to the chosen place, zooming in only if the view is still wide. Runs when the choice changes, not
+  // when the list of places does.
+  const flyTo = useEffectEvent((placeId: string | null) => {
+    const target = pinned.find((d) => d.placeId === placeId)
     if (!map || !target) return
     map.panTo({ lat: target.latitude, lng: target.longitude })
     if ((map.getZoom() ?? 0) < 5) map.setZoom(5)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  })
+  useEffect(() => {
+    flyTo(selectedId)
   }, [map, selectedId])
 
   return (

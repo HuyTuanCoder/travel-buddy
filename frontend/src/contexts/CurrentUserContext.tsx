@@ -1,16 +1,11 @@
-import React, { createContext, useContext, useEffect, useState } from 'react'
-import { useAuth } from '@/contexts/AuthContext'
+import React, { useEffect, useState } from 'react'
+import { useAuth } from '@/contexts/useAuth'
 import { getMyProfile } from '@/services/userService'
 import type { UserProfile } from '@/types/userTypes'
+import { CurrentUserContext } from './useCurrentUser'
 
-type CurrentUserValue = {
-  /** The signed-in person's profile, or null while loading, signed out, or when user-service is unreachable */
-  profile: UserProfile | null
-}
-
-const NO_PROFILE: CurrentUserValue = { profile: null }
-
-export const CurrentUserContext = createContext<CurrentUserValue>(NO_PROFILE)
+/** A loaded profile, remembered with the sign-in it belongs to */
+type Loaded = { token: string; profile: UserProfile | null }
 
 /**
  * Loads the signed-in person's profile once per sign-in, so the navbar and the trip page can show a name
@@ -19,21 +14,22 @@ export const CurrentUserContext = createContext<CurrentUserValue>(NO_PROFILE)
  */
 export function CurrentUserProvider({ children }: { children: React.ReactNode }) {
   const { accessToken } = useAuth()
-  const [profile, setProfile] = useState<UserProfile | null>(null)
+  const [loaded, setLoaded] = useState<Loaded | null>(null)
+
+  // Worked out on each render rather than reset in the effect: a profile shows only for the sign-in that
+  // loaded it, so after a sign-out or a different sign-in the old one is gone from the very first render
+  const profile = loaded && loaded.token === accessToken ? loaded.profile : null
 
   useEffect(() => {
-    if (!accessToken) {
-      setProfile(null)
-      return
-    }
+    if (!accessToken) return
     // A sign-out or a different sign-in while the request is in flight must not leave the old profile behind
     let current = true
     getMyProfile()
-      .then((loaded) => {
-        if (current) setProfile(loaded)
+      .then((result) => {
+        if (current) setLoaded({ token: accessToken, profile: result })
       })
       .catch(() => {
-        if (current) setProfile(null)
+        if (current) setLoaded({ token: accessToken, profile: null })
       })
     return () => {
       current = false
@@ -41,9 +37,4 @@ export function CurrentUserProvider({ children }: { children: React.ReactNode })
   }, [accessToken])
 
   return <CurrentUserContext.Provider value={{ profile }}>{children}</CurrentUserContext.Provider>
-}
-
-/** Without a provider (most component tests) there is simply no profile. */
-export function useCurrentUser(): CurrentUserValue {
-  return useContext(CurrentUserContext)
 }

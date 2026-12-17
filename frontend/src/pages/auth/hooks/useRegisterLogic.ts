@@ -1,7 +1,8 @@
 import { useState } from 'react'
+import { messageOf } from '@/services/errors'
 import { useNavigate } from 'react-router-dom'
 import { registerUser } from '@/services/authService'
-import { useAuth } from '@/contexts/AuthContext'
+import { useAuth } from '@/contexts/useAuth'
 
 type RegisterState = {
   email: string
@@ -38,8 +39,8 @@ export function useRegisterLogic() {
 
       setAuth(token, { email: form.email })
       navigate('/profile')
-    } catch (err: any) {
-      setError(err?.message ?? 'Unable to create account. Try again.')
+    } catch (err) {
+      setError(messageOf(err, 'Unable to create account. Try again.'))
     } finally {
       setIsSubmitting(false)
     }

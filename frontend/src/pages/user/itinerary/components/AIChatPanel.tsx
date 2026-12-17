@@ -4,12 +4,13 @@ import remarkGfm from 'remark-gfm';
 import { Send, Bot, User, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import type { useAIChat } from '../hooks/useAIChat';
+import type { ItineraryDetailResponse, ModifiedStops } from '@/types/itineraryTypes';
 import Gated from './Gated';
 
 interface AIChatPanelProps {
   chat: ReturnType<typeof useAIChat>;
-  workspaceDraft: any;
-  modifiedStops: any;
+  workspaceDraft: ItineraryDetailResponse | null;
+  modifiedStops: ModifiedStops;
   isDraftMode: boolean;
   /** Set when the person may not use the assistant: the input greys out, with this as the hover reason */
   disabledReason?: string | null;

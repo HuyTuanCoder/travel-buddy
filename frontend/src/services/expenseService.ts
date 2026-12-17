@@ -1,4 +1,5 @@
 import api from './api'
+import { toApiError } from './errors'
 import type { ExpenseRequest, ExpenseResponse, TripExpensesResponse } from '@/types/expenseTypes'
 
 // ==================== GET /expenses/trips/{tripId} ====================
@@ -7,8 +8,8 @@ export const getTripExpenses = async (tripId: string): Promise<TripExpensesRespo
   try {
     const response = await api.get(`/expenses/trips/${tripId}`)
     return response.data as TripExpensesResponse
-  } catch (error: any) {
-    throw error.response?.data ?? error
+  } catch (error) {
+    throw toApiError(error)
   }
 }
 
@@ -18,8 +19,8 @@ export const addExpense = async (tripId: string, payload: ExpenseRequest): Promi
   try {
     const response = await api.post(`/expenses/trips/${tripId}/items`, payload)
     return response.data as ExpenseResponse
-  } catch (error: any) {
-    throw error.response?.data ?? error
+  } catch (error) {
+    throw toApiError(error)
   }
 }
 
@@ -33,8 +34,8 @@ export const updateExpense = async (
   try {
     const response = await api.put(`/expenses/trips/${tripId}/items/${expenseId}`, payload)
     return response.data as ExpenseResponse
-  } catch (error: any) {
-    throw error.response?.data ?? error
+  } catch (error) {
+    throw toApiError(error)
   }
 }
 
@@ -43,7 +44,7 @@ export const updateExpense = async (
 export const deleteExpense = async (tripId: string, expenseId: string): Promise<void> => {
   try {
     await api.delete(`/expenses/trips/${tripId}/items/${expenseId}`)
-  } catch (error: any) {
-    throw error.response?.data ?? error
+  } catch (error) {
+    throw toApiError(error)
   }
 }

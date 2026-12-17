@@ -1,3 +1,5 @@
+import type { ItineraryDetailResponse, ModifiedStops } from './itineraryTypes';
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'agent';
@@ -19,4 +21,10 @@ export interface DraftStop {
   arrival_time?: string;
   departure_time?: string;
   estimated_cost?: string;
+}
+
+/** The Draft sent with a chat message, so the assistant works on what is on screen. Null outside Draft Mode. */
+export interface ChatDraftPayload {
+  itinerary: ItineraryDetailResponse | null;
+  metadata: ModifiedStops;
 }

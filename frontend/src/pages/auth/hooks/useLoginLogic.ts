@@ -1,7 +1,8 @@
 import { useState } from 'react'
+import { messageOf } from '@/services/errors'
 import { useNavigate } from 'react-router-dom'
 import { loginUser } from '@/services/authService'
-import { useAuth } from '@/contexts/AuthContext'
+import { useAuth } from '@/contexts/useAuth'
 
 type LoginState = {
   email: string
@@ -38,8 +39,8 @@ export function useLoginLogic() {
 
       setAuth(token, { email: form.email })
       navigate('/profile')
-    } catch (err: any) {
-      setError(err?.message ?? 'Unable to sign in. Try again.')
+    } catch (err) {
+      setError(messageOf(err, 'Unable to sign in. Try again.'))
     } finally {
       setIsSubmitting(false)
     }
