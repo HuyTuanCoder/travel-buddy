@@ -1,0 +1,89 @@
+# Runs every test suite on each push to main and on every pull request,
+# so a broken commit is caught before anyone pulls it.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# The jobs only read the repository
+permissions:
+  contents: read
+
+# A newer push to the same branch cancels the run still in progress for the older one
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  frontend:
+    name: Frontend (tests, types, build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      # Installs the pnpm version pinned in the "packageManager" field of frontend/package.json
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: frontend/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+      - run: pnpm run test:types
+      - run: pnpm run build
+
+  java:
+    name: Java (${{ matrix.service }})
+    runs-on: ubuntu-latest
+    strategy:
+      # One failing service should not hide the results of the others
+      fail-fast: false
+      matrix:
+        service:
+          - api-gateway
+          - auth-service
+          - user-service
+          - expense-service
+          - itinerary-service
+          - location-service
+          - notification-service
+    defaults:
+      run:
+        working-directory: backend-services/${{ matrix.service }}
+    steps:
+      # The full checkout matters: itinerary-service and location-service compile the gRPC contracts in shared-proto/
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+          cache-dependency-path: backend-services/${{ matrix.service }}/pom.xml
+      - run: ./mvnw -B test
+
+  ai-agent:
+    name: AI agent (pytest)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ai-agent-fastapi
+    steps:
+      - uses: actions/checkout@v7
+      - run: pipx install "poetry>=2.4.0"
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: poetry
+          cache-dependency-path: ai-agent-fastapi/poetry.lock
+      - run: poetry install --no-interaction --no-root
+      # The gRPC stubs are generated from shared-proto/ and are not committed
+      - run: bash scripts/generate_protos.sh
+      # Live Gemini evaluations are excluded by the default "-m 'not eval'" in pyproject.toml
+      - run: poetry run pytest -q
