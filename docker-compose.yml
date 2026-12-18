@@ -458,6 +458,19 @@ services:
       context: .
       dockerfile: ./ai-agent-fastapi/Dockerfile
     command: ["celery", "-A", "src.workers.setup", "worker", "--loglevel=info"]
+    # Keep the worker running if it crashes or Docker restarts
+    restart: unless-stopped
+    # On "docker compose stop" or a redeploy, Celery stops taking jobs and finishes the ones it has.
+    # The default 10 s would kill a reply mid-stream; this must exceed task_time_limit (240 s).
+    stop_grace_period: 250s
+    # "Working", not just "process exists": the worker itself must answer a ping over RabbitMQ.
+    # Uses the broker URL directly so the check does not import the whole app.
+    healthcheck:
+      test: ["CMD-SHELL", "celery -b \"$$RABBITMQ_URL\" inspect ping -d \"celery@$$HOSTNAME\" --timeout 10"]
+      interval: 60s
+      timeout: 20s
+      retries: 3
+      start_period: 60s
     environment:
       - DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
       - GCP_PROJECT_ID=${GCP_PROJECT_ID}
