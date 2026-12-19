@@ -11,12 +11,29 @@ import redis.asyncio as redis
 # We import the celery tasks from the modular workers directory
 from src.workers.itinerary_tasks import process_chat_message
 from src.workers.setup import celery_app
+from src.workers.publish import enqueue
+from src.exceptions.infrastructure import QueueUnavailableError
 from src.core.session import chat_thread_id, stream_channel
 from src.core.trip_access import verify_ai_access, verify_trip_membership
 
 REDIS_URL = os.getenv("REDIS_URL", "redis://redis:6379/0")
 
 router = APIRouter()
+
+# Seconds a client should wait before trying again when RabbitMQ is unavailable
+QUEUE_RETRY_AFTER_SECONDS = 5
+
+
+async def _enqueue_or_503(task, **kwargs) -> None:
+    """Queues a job, or answers 503 with Retry-After when RabbitMQ did not confirm it holds the job."""
+    try:
+        await enqueue(task, **kwargs)
+    except QueueUnavailableError:
+        raise HTTPException(
+            status_code=503,
+            detail="The AI assistant is temporarily unavailable. Please try again in a moment.",
+            headers={"Retry-After": str(QUEUE_RETRY_AFTER_SECONDS)},
+        )
 
 class ChatRequest(BaseModel):
     trip_id: str
@@ -47,13 +64,14 @@ async def chat_endpoint(
     x_correlation_id: Optional[str] = Header(None)
 ):
     """
-    Offloads the chat request to RabbitMQ via Celery and returns immediately.
+    Offloads the chat request to RabbitMQ via Celery and returns once the broker confirmed it holds the job.
     We leverage the Spring API Gateway injected headers for distributed tracing/auth.
     """
     user_id = _require_valid_user_id(x_user_id)
     # Viewers may read a trip but not use the AI on it
     await verify_ai_access(request.trip_id, user_id)
-    process_chat_message.delay(
+    await _enqueue_or_503(
+        process_chat_message,
         trip_id=request.trip_id,
         message=request.message,
         itinerary_draft=request.itinerary_draft,
@@ -88,7 +106,8 @@ async def finalize_endpoint(
             messages = state_tuple.checkpoint["channel_values"].get("messages", [])
             texts_to_extract = [msg.content for msg in messages if isinstance(msg.content, str)]
             if texts_to_extract:
-                process_evicted_memory.delay(texts_to_extract, user_id, request.trip_id)
+                await _enqueue_or_503(
+                    process_evicted_memory, messages=texts_to_extract, user_id=user_id, trip_id=request.trip_id)
                 
     return {"status": "accepted", "message": "Finalize extraction queued."}
 

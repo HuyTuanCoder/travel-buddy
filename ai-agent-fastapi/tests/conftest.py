@@ -42,6 +42,28 @@ from qdrant_client import QdrantClient  # noqa: E402
 from qdrant_client.http.models import Distance, VectorParams  # noqa: E402
 
 
+class RecordingTask:
+    """
+    Stands in for a Celery task at the point where code publishes a job: records the job's keyword arguments
+    in ``queued`` instead of sending it to RabbitMQ, or raises ``error`` the way a failed publish would.
+    """
+
+    def __init__(self, queued: Optional[list] = None, name: str = "fake_task", error: Optional[Exception] = None):
+        self.queued = queued if queued is not None else []
+        self.name = name
+        self.error = error
+        self.publish_options: list[dict] = []
+
+    def apply_async(self, args: Any = None, kwargs: Optional[dict] = None, **options: Any) -> Any:
+        if self.error is not None:
+            raise self.error
+        self.queued.append(kwargs or {})
+        self.publish_options.append(options)
+        from types import SimpleNamespace
+
+        return SimpleNamespace(id=f"job-{len(self.queued)}")
+
+
 class _StructuredStubRunnable:
     """Minimal sync/async runnable stub returning pre-scripted structured outputs."""
 

@@ -19,6 +19,7 @@ import src.agent.tools.memory as memory_tool
 import src.api.chat_routes as chat_routes
 from src.agent.tools.discovery import find_and_register_place, read_webpage, search_web
 from src.agent.tools.memory import search_past_conversations
+from tests.conftest import RecordingTask
 
 UNREACHABLE = "[System] Fatal API Error"
 
@@ -226,9 +227,9 @@ def test_memory_search_returns_an_empty_list_when_nothing_matches(memories):
 # ---------------------------------------------------------------------------
 
 
-def _finalize(monkeypatch: pytest.MonkeyPatch, checkpoint) -> list[tuple]:
+def _finalize(monkeypatch: pytest.MonkeyPatch, checkpoint) -> list[dict]:
     """Calls the finalize route with a stored checkpoint and returns the extraction jobs it queued."""
-    queued: list[tuple] = []
+    queued: list[dict] = []
 
     class _Saver:
         @classmethod
@@ -251,7 +252,7 @@ def _finalize(monkeypatch: pytest.MonkeyPatch, checkpoint) -> list[tuple]:
 
     monkeypatch.setitem(sys.modules, "langgraph.checkpoint.postgres.aio", SimpleNamespace(AsyncPostgresSaver=_Saver))
     monkeypatch.setattr(chat_routes, "verify_ai_access", _allowed)
-    monkeypatch.setattr(memory_tasks, "process_evicted_memory", SimpleNamespace(delay=lambda *args: queued.append(args)))
+    monkeypatch.setattr(memory_tasks, "process_evicted_memory", RecordingTask(queued))
 
     app = FastAPI()
     app.include_router(chat_routes.router, prefix="/ai")
@@ -270,11 +271,11 @@ def test_leaving_a_trip_queues_the_chats_text_for_memory_extraction(monkeypatch:
 
     queued = _finalize(monkeypatch, {"channel_values": {"messages": messages}})
 
-    assert queued == [(
-        ["I'm vegetarian", "Noted, no meat."],
-        "22222222-2222-2222-2222-222222222222",
-        "11111111-1111-1111-1111-111111111111",
-    )]
+    assert queued == [{
+        "messages": ["I'm vegetarian", "Noted, no meat."],
+        "user_id": "22222222-2222-2222-2222-222222222222",
+        "trip_id": "11111111-1111-1111-1111-111111111111",
+    }]
 
 
 def test_leaving_a_trip_with_no_chat_yet_queues_nothing(monkeypatch: pytest.MonkeyPatch):

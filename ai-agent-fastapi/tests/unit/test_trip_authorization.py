@@ -18,6 +18,7 @@ import src.api.chat_routes as chat_routes
 import src.core.database as core_db
 import src.core.trip_access as trip_access
 from src.generated import itinerary_pb2, itinerary_pb2_grpc
+from tests.conftest import RecordingTask
 
 MEMBER = str(uuid.uuid4())      # owner or editor: may use the AI
 VIEWER = str(uuid.uuid4())      # member, but may not use the AI
@@ -53,7 +54,7 @@ def members_only(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
 
 def test_chat_denies_non_member_and_never_queues_a_task(monkeypatch: pytest.MonkeyPatch, members_only):
     queued: list[dict] = []
-    monkeypatch.setattr(chat_routes, "process_chat_message", SimpleNamespace(delay=lambda **kw: queued.append(kw)))
+    monkeypatch.setattr(chat_routes, "process_chat_message", RecordingTask(queued))
     payload = {"trip_id": TRIP, "message": "hi"}
 
     assert _client().post("/ai/chat", json=payload, headers={"X-User-Id": INTRUDER}).status_code == 403
@@ -86,7 +87,7 @@ def test_finalize_denies_non_member_and_never_queues_extraction(monkeypatch: pyt
 
     import src.workers.memory_tasks as memory_tasks
 
-    monkeypatch.setattr(memory_tasks, "process_evicted_memory", SimpleNamespace(delay=lambda *a, **kw: queued.append(a)))
+    monkeypatch.setattr(memory_tasks, "process_evicted_memory", RecordingTask(queued))
 
     res = _client().post("/ai/chat/finalize", json={"trip_id": TRIP}, headers={"X-User-Id": INTRUDER})
     assert res.status_code == 403
@@ -134,7 +135,7 @@ async def test_verify_trip_membership_maps_grpc_status_codes_over_the_wire(monke
 
 def test_viewers_may_read_but_not_use_the_ai(monkeypatch: pytest.MonkeyPatch, members_only):
     queued: list[dict] = []
-    monkeypatch.setattr(chat_routes, "process_chat_message", SimpleNamespace(delay=lambda **kw: queued.append(kw)))
+    monkeypatch.setattr(chat_routes, "process_chat_message", RecordingTask(queued))
 
     res = _client().post("/ai/chat", json={"trip_id": TRIP, "message": "hi"}, headers={"X-User-Id": VIEWER})
 

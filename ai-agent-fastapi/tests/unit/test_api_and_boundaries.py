@@ -15,6 +15,7 @@ import src.api.chat_routes as chat_routes
 import src.core.database as core_db
 from src.core.error_handlers import _atomic_db_append, node_error_boundary, tool_error_boundary
 from src.exceptions.agent import GraphStateError
+from tests.conftest import RecordingTask
 
 
 def _allow_all_trip_access(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -48,7 +49,7 @@ def test_chat_endpoint_rejects_missing_or_invalid_user_id_and_forwards_valid_req
     monkeypatch.setattr(
         chat_routes,
         "process_chat_message",
-        SimpleNamespace(delay=lambda **kwargs: queued.append(kwargs)),
+        RecordingTask(queued),
     )
 
     client = _build_test_client()

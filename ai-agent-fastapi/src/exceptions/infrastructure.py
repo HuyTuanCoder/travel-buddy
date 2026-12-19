@@ -14,3 +14,7 @@ class TelemetryError(InfrastructureError):
     These must NEVER crash the main thread.
     """
     pass
+
+class QueueUnavailableError(InfrastructureError):
+    """RabbitMQ did not confirm that it holds a job: it was down, unreachable, or refused the message."""
+    pass
