@@ -47,7 +47,7 @@ def test_chat_turns_run_on_a_quorum_queue_that_parks_a_job_after_too_many_redeli
 
 
 def test_the_parking_queue_receives_what_chat_gives_up_on_and_no_worker_consumes_it():
-    (parked,) = PARKING_QUEUES
+    parked = PARKING_QUEUES[0]
 
     assert parked.name == "chat.dead-letter"
     assert parked.exchange.name == DEAD_LETTER_EXCHANGE.name

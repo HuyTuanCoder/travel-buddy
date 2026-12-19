@@ -29,7 +29,9 @@ async def _process_evicted_memory(messages: list[str], user_id: str, trip_id: st
         
     logger.info(f"Successfully saved {len(facts)} facts to long-term memory.")
 
-@shared_task(name="process_evicted_memory")
+# reject_on_worker_lost: a job whose worker process dies goes back to the queue and runs again. Safe here,
+# unlike a chat turn, because nothing has been shown to anyone and facts are upserted under stable ids.
+@shared_task(name="process_evicted_memory", reject_on_worker_lost=True)
 def process_evicted_memory(messages: list[str], user_id: str, trip_id: str):
     """
     Celery task that runs the async memory extraction pipeline.

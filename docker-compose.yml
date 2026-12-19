@@ -14,6 +14,8 @@ volumes:
     driver: local
     name: travel-buddy-postgres-data
   redis-data:
+  # RabbitMQ's queues and the messages waiting in them
+  rabbitmq-data:
   qdrant-data:
   langfuse-data:
 
@@ -34,6 +36,54 @@ x-java-healthcheck: &java-healthcheck
 x-needs-postgres: &needs-postgres
   postgres:
     condition: service_healthy
+
+# AI AGENT CELERY WORKER
+# Shared by the chat worker and the memory worker: same image, same settings, each on its own queue.
+x-ai-celery-worker: &ai-celery-worker
+  image: travel-buddy/ai-agent:latest
+  build:
+    context: .
+    dockerfile: ./ai-agent-fastapi/Dockerfile
+  # Keep the worker running if it crashes or Docker restarts
+  restart: unless-stopped
+  # On "docker compose stop" or a redeploy, Celery stops taking jobs and finishes the ones it has.
+  # The default 10 s would kill a reply mid-stream; this must exceed task_time_limit (240 s).
+  stop_grace_period: 250s
+  # "Working", not just "process exists": the worker itself must answer a ping over RabbitMQ.
+  # Uses the broker URL directly so the check does not import the whole app.
+  healthcheck:
+    test: ["CMD-SHELL", "celery -b \"$$RABBITMQ_URL\" inspect ping -d \"celery@$$HOSTNAME\" --timeout 10"]
+    interval: 60s
+    timeout: 20s
+    retries: 3
+    start_period: 60s
+  environment:
+    - DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+    - GCP_PROJECT_ID=${GCP_PROJECT_ID}
+    - GCP_LOCATION=${GCP_LOCATION}
+    - GOOGLE_APPLICATION_CREDENTIALS=/app/gcp-credentials.json
+    - REDIS_URL=redis://redis:6379/0
+    - RABBITMQ_URL=amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672//
+    - QDRANT_URL=http://qdrant:6333
+    - GOOGLE_MAPS_API_KEY=${GOOGLE_MAPS_API_KEY}
+    - ITINERARY_GRPC_URL=itinerary-service:${ITINERARY_GRPC_PORT}
+    - LOCATION_GRPC_URL=location-service:${LOCATION_GRPC_PORT}
+    - LANGFUSE_PUBLIC_KEY=${LANGFUSE_PUBLIC_KEY}
+    - LANGFUSE_SECRET_KEY=${LANGFUSE_SECRET_KEY}
+    - LANGFUSE_HOST=${LANGFUSE_HOST}
+    - TAVILY_API_KEY=${TAVILY_API_KEY}
+    - IS_CELERY_WORKER=true
+  volumes:
+    - ./gcp-credentials.json:/app/gcp-credentials.json:ro
+  networks:
+    - travel-buddy-network
+  depends_on:
+    rabbitmq:
+      condition: service_healthy
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
 
 # SERVICES CONFIGURATION
 services:
@@ -334,6 +384,12 @@ services:
   rabbitmq:
     image: rabbitmq:3-management-alpine
     container_name: travel-buddy-rabbitmq
+    # Queued jobs survive "docker compose down" and a recreated container. RabbitMQ keeps its data in a folder
+    # named after its host, and a container's hostname is its random id by default, so a new container would
+    # not find the old data without the fixed hostname.
+    hostname: rabbitmq
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
     ports:
       - "5672:5672" # AMQP Protocol Port
       - "15672:15672" # Management UI Port
@@ -449,52 +505,17 @@ services:
       itinerary-service:
         condition: service_healthy
 
-  # AI Agent Celery Worker
-  # Processes long-running LangGraph jobs from the RabbitMQ queue
+  # AI Agent Celery Workers
+  # Two workers on two queues, so a backlog of memory jobs can never delay a chat reply.
+  # Chat worker: runs AI chat turns from the "chat" queue (8 at once, see src/workers/setup.py)
   ai-agent-celery:
-    image: travel-buddy/ai-agent:latest
+    <<: *ai-celery-worker
     container_name: travel-buddy-ai-celery
-    build:
-      context: .
-      dockerfile: ./ai-agent-fastapi/Dockerfile
-    command: ["celery", "-A", "src.workers.setup", "worker", "--loglevel=info"]
-    # Keep the worker running if it crashes or Docker restarts
-    restart: unless-stopped
-    # On "docker compose stop" or a redeploy, Celery stops taking jobs and finishes the ones it has.
-    # The default 10 s would kill a reply mid-stream; this must exceed task_time_limit (240 s).
-    stop_grace_period: 250s
-    # "Working", not just "process exists": the worker itself must answer a ping over RabbitMQ.
-    # Uses the broker URL directly so the check does not import the whole app.
-    healthcheck:
-      test: ["CMD-SHELL", "celery -b \"$$RABBITMQ_URL\" inspect ping -d \"celery@$$HOSTNAME\" --timeout 10"]
-      interval: 60s
-      timeout: 20s
-      retries: 3
-      start_period: 60s
-    environment:
-      - DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
-      - GCP_PROJECT_ID=${GCP_PROJECT_ID}
-      - GCP_LOCATION=${GCP_LOCATION}
-      - GOOGLE_APPLICATION_CREDENTIALS=/app/gcp-credentials.json
-      - REDIS_URL=redis://redis:6379/0
-      - RABBITMQ_URL=amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672//
-      - QDRANT_URL=http://qdrant:6333
-      - GOOGLE_MAPS_API_KEY=${GOOGLE_MAPS_API_KEY}
-      - ITINERARY_GRPC_URL=itinerary-service:${ITINERARY_GRPC_PORT}
-      - LOCATION_GRPC_URL=location-service:${LOCATION_GRPC_PORT}
-      - LANGFUSE_PUBLIC_KEY=${LANGFUSE_PUBLIC_KEY}
-      - LANGFUSE_SECRET_KEY=${LANGFUSE_SECRET_KEY}
-      - LANGFUSE_HOST=${LANGFUSE_HOST}
-      - TAVILY_API_KEY=${TAVILY_API_KEY}
-      - IS_CELERY_WORKER=true
-    volumes:
-      - ./gcp-credentials.json:/app/gcp-credentials.json:ro
-    networks:
-      - travel-buddy-network
-    depends_on:
-      rabbitmq:
-        condition: service_healthy
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
+    command: ["celery", "-A", "src.workers.setup", "worker", "-Q", "chat", "--loglevel=info"]
+
+  # Memory worker: extracts long-term travel memories from chats, from the "memory" queue.
+  # Two at once is plenty for background work and leaves Gemini's rate limit to the chat.
+  ai-agent-celery-memory:
+    <<: *ai-celery-worker
+    container_name: travel-buddy-ai-celery-memory
+    command: ["celery", "-A", "src.workers.setup", "worker", "-Q", "memory", "--concurrency", "2", "--loglevel=info"]

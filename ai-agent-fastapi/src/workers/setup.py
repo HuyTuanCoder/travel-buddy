@@ -12,13 +12,16 @@ RABBITMQ_URL = settings.RABBITMQ_URL
 # ---------------------------------------------------------------------------------------------------------
 # Queues
 #
-# A chat turn runs on a quorum queue, because only quorum queues count how often a message was delivered.
+# Chat turns and memory extraction each have their own queue and their own worker (docker-compose.yml), so a
+# burst of memory jobs waits in its own line and never delays a chat reply.
+#
+# Both are quorum queues, because only quorum queues count how often a message was delivered.
 # When a worker process dies mid-job, the job goes back to the queue (reject_on_worker_lost on the task); the
 # count is what stops a job that kills its worker every time from looping forever: past the limit, RabbitMQ
 # moves it to a parking queue through the dead-letter exchange instead of delivering it again.
 #
 # A queue's type cannot change once it exists (RabbitMQ refuses to redeclare it with other arguments), so
-# chat turns move to a new queue, "chat", instead of converting the default "celery" queue in place.
+# the jobs moved to new queues instead of converting Celery's default "celery" queue in place.
 # ---------------------------------------------------------------------------------------------------------
 DEAD_LETTER_EXCHANGE = Exchange("ai.dead-letter", type="direct")
 
@@ -26,6 +29,10 @@ DEAD_LETTER_EXCHANGE = Exchange("ai.dead-letter", type="direct")
 # turn, a redelivery only closes it out (itinerary_tasks.py), and one more redelivery covers the close-out
 # itself dying. A third return means something kills the worker before our code runs, so it is parked.
 CHAT_DELIVERY_LIMIT = 2
+
+# Memory extraction is safe to run again (facts are upserted under ids derived from their topic), so a
+# redelivery simply reruns it; the limit only stops a job that kills its worker every time.
+MEMORY_DELIVERY_LIMIT = 2
 
 # How long a parked message is kept for someone to inspect it before RabbitMQ deletes it.
 PARKED_MESSAGE_TTL_MS = 7 * 24 * 60 * 60 * 1000
@@ -59,11 +66,10 @@ def parking_queue(name: str) -> Queue:
 
 
 CHAT_QUEUE = work_queue("chat", CHAT_DELIVERY_LIMIT)
-# Memory extraction still runs on Celery's default queue, declared exactly as Celery always declared it
-DEFAULT_QUEUE = Queue("celery", Exchange("celery", type="direct"), routing_key="celery")
+MEMORY_QUEUE = work_queue("memory", MEMORY_DELIVERY_LIMIT)
 # Kept out of task_queues on purpose: a worker consumes every queue listed there, and would run a parked
-# turn again. They are declared once at worker start instead.
-PARKING_QUEUES = (parking_queue(CHAT_QUEUE.name),)
+# job again. They are declared once at worker start instead.
+PARKING_QUEUES = (parking_queue(CHAT_QUEUE.name), parking_queue(MEMORY_QUEUE.name))
 
 celery_app = Celery(
     "travel_buddy_ai",
@@ -83,7 +89,8 @@ celery_app.conf.update(
     # Nested: one Gemini call (LLM_CALL_TIMEOUT_SECONDS) < soft limit < hard limit < docker stop_grace_period.
     task_soft_time_limit=180,
     task_time_limit=240,
-    # Eight jobs at once per worker; each child process runs one job. Set on purpose because the default
+    # Eight jobs at once per worker (the memory worker overrides this with --concurrency 2 in
+    # docker-compose.yml); each child process runs one job. Set on purpose because the default
     # is one child per CPU, which changes with the machine, and a turn mostly waits on Gemini, not the CPU.
     # Measured in the Linux image: the parent loads ~710 MB of libraries once and the children share it
     # (fork, copy-on-write); each child adds ~60-130 MB of its own, so 8 children add roughly 1 GB.
@@ -97,9 +104,13 @@ celery_app.conf.update(
     broker_transport_options={"confirm_publish": True},
     # Broker connection retry on startup
     broker_connection_retry_on_startup=True,
-    task_queues=(CHAT_QUEUE, DEFAULT_QUEUE),
-    task_default_queue=DEFAULT_QUEUE.name,
-    task_routes={"process_chat_message": {"queue": CHAT_QUEUE.name}},
+    task_queues=(CHAT_QUEUE, MEMORY_QUEUE),
+    task_routes={
+        "process_chat_message": {"queue": CHAT_QUEUE.name},
+        "process_evicted_memory": {"queue": MEMORY_QUEUE.name},
+    },
+    # A task added later without a route lands with the background work, never in front of chat turns
+    task_default_queue=MEMORY_QUEUE.name,
 )
 
 

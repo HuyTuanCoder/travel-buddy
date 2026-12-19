@@ -55,3 +55,72 @@ def test_the_worker_container_restarts_and_is_health_checked_through_the_worker_
     assert service["restart"] == "unless-stopped"
     check = " ".join(service["healthcheck"]["test"])
     assert "inspect ping" in check and "celery@$$HOSTNAME" in check
+
+
+# ---------------------------------------------------------------------------
+# Chat and memory jobs on separate queues and workers
+# ---------------------------------------------------------------------------
+
+
+def _service(name: str) -> dict:
+    return yaml.safe_load(COMPOSE_FILE.read_text())["services"][name]
+
+
+def _consumed_queues(service: dict) -> list[str]:
+    command = service["command"]
+    return command[command.index("-Q") + 1].split(",")
+
+
+def test_memory_jobs_have_their_own_quorum_queue_that_parks_after_too_many_redeliveries():
+    from src.workers.setup import DEAD_LETTER_EXCHANGE, MEMORY_DELIVERY_LIMIT, PARKING_QUEUES
+
+    route = celery_app.amqp.router.route({}, "process_evicted_memory")["queue"]
+
+    assert route.name == "memory"
+    assert route.queue_arguments == {
+        "x-queue-type": "quorum",
+        "x-delivery-limit": MEMORY_DELIVERY_LIMIT,
+        "x-dead-letter-exchange": DEAD_LETTER_EXCHANGE.name,
+        "x-dead-letter-routing-key": "memory",
+    }
+    assert "memory.dead-letter" in [queue.name for queue in PARKING_QUEUES]
+    assert celery_app.tasks["process_evicted_memory"].reject_on_worker_lost is True
+
+
+def test_every_task_is_routed_and_unrouted_work_never_lands_in_front_of_chat_turns():
+    our_tasks = [name for name in celery_app.tasks if not name.startswith("celery.")]
+
+    assert sorted(our_tasks) == ["process_chat_message", "process_evicted_memory"]
+    assert {name: celery_app.amqp.router.route({}, name)["queue"].name for name in our_tasks} == {
+        "process_chat_message": "chat",
+        "process_evicted_memory": "memory",
+    }
+    assert celery_app.conf.task_default_queue == "memory"
+    # The old default queue is gone from the app: nothing publishes to it or consumes it any more
+    assert [queue.name for queue in celery_app.conf.task_queues] == ["chat", "memory"]
+
+
+def test_the_chat_worker_and_the_memory_worker_each_consume_only_their_own_queue():
+    chat, memory = _service("ai-agent-celery"), _service("ai-agent-celery-memory")
+
+    assert _consumed_queues(chat) == ["chat"]
+    assert _consumed_queues(memory) == ["memory"]
+    assert memory["command"][memory["command"].index("--concurrency") + 1] == "2"
+
+
+def test_both_workers_get_the_same_restart_health_check_and_shutdown_grace():
+    chat, memory = _service("ai-agent-celery"), _service("ai-agent-celery-memory")
+
+    for key in ("image", "restart", "stop_grace_period", "healthcheck", "environment", "depends_on"):
+        assert chat[key] == memory[key], key
+    assert chat["container_name"] != memory["container_name"]
+
+
+def test_queued_jobs_survive_a_recreated_broker():
+    compose = yaml.safe_load(COMPOSE_FILE.read_text())
+    broker = compose["services"]["rabbitmq"]
+
+    # RabbitMQ stores its data under a folder named after the host: both are needed
+    assert broker["hostname"] == "rabbitmq"
+    assert "rabbitmq-data:/var/lib/rabbitmq" in broker["volumes"]
+    assert "rabbitmq-data" in compose["volumes"]
