@@ -91,13 +91,16 @@ def celery_agent_boundary(func: Callable) -> Callable:
     no matter what fatal errors bubble up from the agent.
     """
     @functools.wraps(func)
-    async def wrapper(trip_id: str, message: str, user_id: str, correlation_id: str, itinerary_draft: dict = None, *args, **kwargs):
+    async def wrapper(trip_id: str, message: str, user_id: str, correlation_id: str, itinerary_draft: dict = None,
+                      *args, run_id: str | None = None, **kwargs):
         log = logger.bind(thread_id=trip_id, user_id=user_id, correlation_id=correlation_id)
         pubsub_channel = stream_channel(trip_id, user_id)
         streamer = AgentStreamer(pubsub_channel)
         
+        # The user's message is saved under the run's id, so a redelivered turn can tell whether this run's
+        # messages are already in the history (see close_out_interrupted_turn)
         user_msg_dict = {
-            "id": str(uuid.uuid4()),
+            "id": run_id or str(uuid.uuid4()),
             "role": "user",
             "content": message
         }
@@ -161,6 +164,58 @@ def celery_agent_boundary(func: Callable) -> Callable:
             await close_telemetry_redis()
             
     return wrapper
+
+# What the person sees when their turn was cut off by a dying worker process
+INTERRUPTED_TURN_REPLY = (
+    "Sorry, I stopped while answering this message and could not finish it. Please send it again."
+)
+
+
+async def close_out_interrupted_turn(trip_id: str, message: str, user_id: str, correlation_id: str, run_id: str):
+    """
+    Ends a chat turn that came back from the queue because its worker process died while running it.
+
+    The turn is not run again. A turn streams draft changes to the page as it goes, and the page applies each
+    one as it arrives; running it again would apply them a second time (adding the same stop twice). So this
+    only closes the loop the browser is waiting on:
+
+    * the run's messages are already in the history: the turn finished and the process died just after, so
+      only the final ``done`` is sent again (the idempotency check);
+    * otherwise: the person is told the reply was cut off, both messages are saved, and ``done`` unlocks the
+      chat.
+    """
+    log = logger.bind(thread_id=trip_id, user_id=user_id, correlation_id=correlation_id, run_id=run_id)
+    streamer = AgentStreamer(stream_channel(trip_id, user_id))
+    try:
+        if await _run_already_saved(trip_id, user_id, run_id):
+            log.info("Redelivered chat turn had already finished; sending done again")
+        else:
+            log.warning("Chat turn was interrupted by a dying worker; telling the user instead of replaying it")
+            await streamer.stream_token(INTERRUPTED_TURN_REPLY)
+            await _atomic_db_append(trip_id, user_id, [
+                {"id": run_id, "role": "user", "content": message},
+                {"id": str(uuid.uuid4()), "role": "agent", "content": INTERRUPTED_TURN_REPLY},
+            ])
+    except Exception as err:
+        log.error(f"Could not close out the interrupted chat turn: {err}", exc_info=True)
+    finally:
+        await streamer.finish()
+        from src.core.telemetry import close_telemetry_redis
+        await close_telemetry_redis()
+
+
+async def _run_already_saved(trip_id: str, user_id: str, run_id: str) -> bool:
+    """Whether this person's chat history on this trip already holds the message saved under ``run_id``."""
+    async with AsyncSessionLocal() as session:
+        result = await session.execute(
+            text(
+                "SELECT 1 FROM chat_history WHERE trip_id = :trip_id AND user_id = :user_id "
+                "AND messages @> CAST(:probe AS jsonb)"
+            ),
+            {"trip_id": uuid.UUID(trip_id), "user_id": uuid.UUID(user_id), "probe": json.dumps([{"id": run_id}])},
+        )
+        return result.first() is not None
+
 
 async def _execute_fallback_llm(user_message: str, trip_id: str, user_id: str, correlation_id: str, streamer: AgentStreamer) -> str:
     """Executes the emergency raw LLM fallback."""

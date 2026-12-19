@@ -12,9 +12,9 @@ from celery import shared_task
 from src.agent.graph import build_graph
 from src.core.database import DATABASE_URL
 from src.core.config import settings
-from src.core.telemetry import publish_thought, publish_token, publish_event
+from src.core.telemetry import publish_thought, publish_token, publish_event, _get_redis
 from src.core.streamer import AgentStreamer
-from src.core.error_handlers import celery_agent_boundary
+from src.core.error_handlers import celery_agent_boundary, close_out_interrupted_turn
 from src.exceptions.agent import LLMCoreError, GraphStateError
 
 REDIS_URL = settings.REDIS_URL
@@ -149,10 +149,44 @@ async def _run_chat(trip_id: str, message: str, user_id: str, correlation_id: st
                 
 
 
+# How long Redis remembers that a run has started. Far longer than any turn can take or wait in the queue.
+CHAT_RUN_CLAIM_TTL_SECONDS = 24 * 60 * 60
+
+
+async def _claim_chat_run(run_id: str) -> bool:
+    """
+    Marks a run as started, and says whether this delivery is the first one to get here.
+
+    SET with NX is a single atomic step in Redis: of all the deliveries of one job, exactly one sees the key
+    missing and creates it. Every later delivery of the same job (after its worker died) finds the key.
+    If Redis cannot answer, the turn runs anyway: replaying a turn is the lesser harm than refusing it.
+    """
+    try:
+        redis_client = await _get_redis()
+        return bool(await redis_client.set(f"chat-run:{run_id}", "started", nx=True, ex=CHAT_RUN_CLAIM_TTL_SECONDS))
+    except Exception as err:
+        logger.warning("Could not claim the chat run in Redis; running it anyway", run_id=run_id, error=repr(err))
+        return True
+
+
+async def _handle_chat_message(run_id: str, trip_id: str, message: str, user_id: str, correlation_id: str,
+                               itinerary_draft: dict | None):
+    """Runs a turn the first time it is delivered; a later delivery means it was cut off, so close it out."""
+    if await _claim_chat_run(run_id):
+        await _run_chat(trip_id, message, user_id, correlation_id, itinerary_draft, run_id=run_id)
+    else:
+        await close_out_interrupted_turn(trip_id, message, user_id, correlation_id, run_id)
+
+
 # ---------------------------------------------------------
 # Celery Sync Wrappers (The entrypoints for RabbitMQ)
 # ---------------------------------------------------------
-@shared_task(name="process_chat_message")
-def process_chat_message(trip_id: str, message: str, user_id: str, correlation_id: str, itinerary_draft: dict = None):
-    # This runs inside the Celery worker process
-    asyncio.run(_run_chat(trip_id, message, user_id, correlation_id, itinerary_draft))
+# reject_on_worker_lost: if the child process running a turn dies (killed, out of memory, crashed), the job
+# goes back to the queue instead of being acknowledged and lost; with acks_late it is only acknowledged once
+# it finished. The quorum queue's delivery limit (setup.py) stops a job that kills its worker every time.
+@shared_task(name="process_chat_message", bind=True, reject_on_worker_lost=True)
+def process_chat_message(self, trip_id: str, message: str, user_id: str, correlation_id: str, itinerary_draft: dict = None):
+    # This runs inside the Celery worker process. The job id stays the same on every delivery of this
+    # message, so it serves as the run id.
+    run_id = self.request.id or str(uuid.uuid4())
+    asyncio.run(_handle_chat_message(run_id, trip_id, message, user_id, correlation_id, itinerary_draft))

@@ -1,11 +1,69 @@
 import os
 from celery import Celery
+from celery.signals import worker_init
+from kombu import Exchange, Queue
 from src.core.telemetry import setup_telemetry
 from src.core.config import settings
 
 setup_telemetry()
 
 RABBITMQ_URL = settings.RABBITMQ_URL
+
+# ---------------------------------------------------------------------------------------------------------
+# Queues
+#
+# A chat turn runs on a quorum queue, because only quorum queues count how often a message was delivered.
+# When a worker process dies mid-job, the job goes back to the queue (reject_on_worker_lost on the task); the
+# count is what stops a job that kills its worker every time from looping forever: past the limit, RabbitMQ
+# moves it to a parking queue through the dead-letter exchange instead of delivering it again.
+#
+# A queue's type cannot change once it exists (RabbitMQ refuses to redeclare it with other arguments), so
+# chat turns move to a new queue, "chat", instead of converting the default "celery" queue in place.
+# ---------------------------------------------------------------------------------------------------------
+DEAD_LETTER_EXCHANGE = Exchange("ai.dead-letter", type="direct")
+
+# Times a chat turn may be handed back to the queue before RabbitMQ parks it: the first delivery runs the
+# turn, a redelivery only closes it out (itinerary_tasks.py), and one more redelivery covers the close-out
+# itself dying. A third return means something kills the worker before our code runs, so it is parked.
+CHAT_DELIVERY_LIMIT = 2
+
+# How long a parked message is kept for someone to inspect it before RabbitMQ deletes it.
+PARKED_MESSAGE_TTL_MS = 7 * 24 * 60 * 60 * 1000
+
+
+def work_queue(name: str, delivery_limit: int) -> Queue:
+    """A durable quorum queue that parks a message on <name>.dead-letter after too many redeliveries."""
+    return Queue(
+        name,
+        # A topic exchange, because Celery's native delayed delivery (how ETA and countdown work on quorum
+        # queues) only routes through topic exchanges. A plain routing key like "chat" matches exactly.
+        Exchange(name, type="topic"),
+        routing_key=name,
+        queue_arguments={
+            "x-queue-type": "quorum",
+            "x-delivery-limit": delivery_limit,
+            "x-dead-letter-exchange": DEAD_LETTER_EXCHANGE.name,
+            "x-dead-letter-routing-key": name,
+        },
+    )
+
+
+def parking_queue(name: str) -> Queue:
+    """Where RabbitMQ moves the messages <name> gave up on. Nothing consumes it: people inspect it."""
+    return Queue(
+        f"{name}.dead-letter",
+        DEAD_LETTER_EXCHANGE,
+        routing_key=name,
+        queue_arguments={"x-queue-type": "quorum", "x-message-ttl": PARKED_MESSAGE_TTL_MS},
+    )
+
+
+CHAT_QUEUE = work_queue("chat", CHAT_DELIVERY_LIMIT)
+# Memory extraction still runs on Celery's default queue, declared exactly as Celery always declared it
+DEFAULT_QUEUE = Queue("celery", Exchange("celery", type="direct"), routing_key="celery")
+# Kept out of task_queues on purpose: a worker consumes every queue listed there, and would run a parked
+# turn again. They are declared once at worker start instead.
+PARKING_QUEUES = (parking_queue(CHAT_QUEUE.name),)
 
 celery_app = Celery(
     "travel_buddy_ai",
@@ -39,4 +97,21 @@ celery_app.conf.update(
     broker_transport_options={"confirm_publish": True},
     # Broker connection retry on startup
     broker_connection_retry_on_startup=True,
+    task_queues=(CHAT_QUEUE, DEFAULT_QUEUE),
+    task_default_queue=DEFAULT_QUEUE.name,
+    task_routes={"process_chat_message": {"queue": CHAT_QUEUE.name}},
 )
+
+
+@worker_init.connect
+def declare_parking_queues(**_kwargs) -> None:
+    """
+    Creates the dead-letter exchange and the parking queues before the worker takes any job. Without them a
+    message the work queue gives up on would be dropped, since RabbitMQ discards what it cannot route.
+    Runs in the worker's main process, on a short-lived connection that is closed before any child forks.
+    """
+    with celery_app.connection_for_write() as connection:
+        connection.ensure_connection(max_retries=5)
+        channel = connection.default_channel
+        for queue in PARKING_QUEUES:
+            queue.bind(channel).declare()
