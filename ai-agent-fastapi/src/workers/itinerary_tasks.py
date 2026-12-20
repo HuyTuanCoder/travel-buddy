@@ -184,7 +184,15 @@ async def _handle_chat_message(run_id: str, trip_id: str, message: str, user_id:
 # reject_on_worker_lost: if the child process running a turn dies (killed, out of memory, crashed), the job
 # goes back to the queue instead of being acknowledged and lost; with acks_late it is only acknowledged once
 # it finished. The quorum queue's delivery limit (setup.py) stops a job that kills its worker every time.
-@shared_task(name="process_chat_message", bind=True, reject_on_worker_lost=True)
+#
+# acks_on_failure_or_timeout=False: a turn that hits the hard time limit (task_time_limit) is killed before it
+# can send "done". Celery would acknowledge it, leaving the spinner turning. Instead the job goes back to the
+# queue, and its redelivery finds the run already claimed and closes the turn out, as for a dead worker.
+# Celery requeues before it kills the stuck child, so for a moment both exist; the stuck one is stuck, and a
+# turn it did finish saving is recognised by the close-out, which then only sends "done".
+# The same flag makes an exception that escapes the task (the boundary catches the agent's own) dead-letter
+# the job to chat.dead-letter instead of acknowledging and losing it.
+@shared_task(name="process_chat_message", bind=True, reject_on_worker_lost=True, acks_on_failure_or_timeout=False)
 def process_chat_message(self, trip_id: str, message: str, user_id: str, correlation_id: str, itinerary_draft: dict = None):
     # This runs inside the Celery worker process. The job id stays the same on every delivery of this
     # message, so it serves as the run id.

@@ -64,6 +64,66 @@ def test_a_turn_goes_back_to_the_queue_when_its_worker_dies():
     assert task.acks_late is True
 
 
+def _delivered_chat_job():
+    """
+    A chat job as the worker's parent process holds it, with what it tells RabbitMQ recorded: "ack" removes
+    the message, ("reject", True) puts it back on the queue, ("reject", False) dead-letters it to parking.
+    """
+    from celery.contrib.testing.mocks import TaskMessage
+    from celery.worker.request import Request
+
+    replies = []
+    message = TaskMessage("process_chat_message", kwargs={"trip_id": TRIP, "message": "hi", "user_id": USER,
+                                                         "correlation_id": "c1"})
+    request = Request(
+        message,
+        app=celery_app,
+        task=celery_app.tasks["process_chat_message"],
+        on_ack=lambda *_: replies.append("ack"),
+        on_reject=lambda _logger, _errors, requeue: replies.append(("reject", requeue)),
+    )
+    return request, replies
+
+
+def _exception_info(exc):
+    from billiard.einfo import ExceptionInfo
+
+    try:
+        raise exc
+    except type(exc):
+        return ExceptionInfo()
+
+
+def test_a_turn_that_hits_the_hard_time_limit_goes_back_to_the_queue_to_be_closed_out():
+    from celery.exceptions import TimeLimitExceeded
+
+    request, replies = _delivered_chat_job()
+
+    # What billiard's pool does when the hard limit passes: fail the job, run the timeout handler, kill the child
+    request.on_failure(_exception_info(TimeLimitExceeded(240)))
+    request.on_timeout(soft=False, timeout=240)
+
+    # Requeued, never acknowledged: the redelivery finds the run already claimed and closes the turn out
+    assert replies == [("reject", True)]
+
+
+def test_a_turn_whose_worker_dies_goes_back_to_the_queue():
+    from celery.exceptions import WorkerLostError
+
+    request, replies = _delivered_chat_job()
+    request.on_failure(_exception_info(WorkerLostError("SIGKILL")))
+
+    assert replies == [("reject", True)]
+
+
+def test_a_chat_job_that_raises_is_parked_instead_of_dropped():
+    request, replies = _delivered_chat_job()
+    request.on_failure(_exception_info(RuntimeError("Redis is down")))
+
+    # Not requeued (it would likely fail again), not acked and lost: the dead-letter exchange parks it
+    assert replies == [("reject", False)]
+
+
 # ---------------------------------------------------------------------------
 # First delivery runs the turn, any later delivery closes it out
 # ---------------------------------------------------------------------------
