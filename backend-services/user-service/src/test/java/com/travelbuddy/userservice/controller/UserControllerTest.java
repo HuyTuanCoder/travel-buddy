@@ -109,4 +109,39 @@ class UserControllerTest {
     mvc.perform(post("/users/batch").contentType(MediaType.APPLICATION_JSON).content("{}"))
         .andExpect(status().isBadRequest());
   }
+
+  @Test
+  void aMissingUserHeaderOrEmailParamIsABadRequest() throws Exception {
+    mvc.perform(get("/users/me"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.error").value("Bad Request"));
+    mvc.perform(get("/users/lookup"))
+        .andExpect(status().isBadRequest());
+  }
+
+  @Test
+  void aMalformedBodyIsABadRequest() throws Exception {
+    mvc.perform(put("/users/me").header("X-User-Id", ID.toString())
+            .contentType(MediaType.APPLICATION_JSON).content("{\"displayName\":"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.message").value("Request body is missing or malformed"));
+  }
+
+  @Test
+  void anUnexpectedErrorIsA500WithoutDetails() throws Exception {
+    when(service.lookupByEmail("boom@example.com")).thenThrow(new IllegalStateException("db password is hunter2"));
+
+    mvc.perform(get("/users/lookup").param("email", "boom@example.com"))
+        .andExpect(status().isInternalServerError())
+        .andExpect(jsonPath("$.message").value("An unexpected error occurred"));
+  }
+
+  @Test
+  void lookupReturnsTheMatchingProfile() throws Exception {
+    when(service.lookupByEmail("nhu@example.com")).thenReturn(new ProfileResponse(ID, "nhu", "nhu@example.com"));
+
+    mvc.perform(get("/users/lookup").param("email", "nhu@example.com"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.id").value(ID.toString()));
+  }
 }

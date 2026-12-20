@@ -1,5 +1,6 @@
 package com.travelbuddy.locationservice.controller;
 
+import com.travelbuddy.locationservice.exception.GooglePlacesApiException;
 import com.travelbuddy.locationservice.mapper.PlaceMapper;
 import com.travelbuddy.locationservice.model.Place;
 import com.travelbuddy.locationservice.service.PlaceService;
@@ -70,5 +71,55 @@ class PlaceControllerTest {
     mockMvc.perform(get("/locations/ChIJ-unknown"))
         .andExpect(status().isNotFound())
         .andExpect(jsonPath("$.error").value("Not Found"));
+  }
+
+  @Test
+  void addPlace_answers502WhenGooglePlacesFails() throws Exception {
+    when(placeService.addPlace("ChIJ-down")).thenThrow(new GooglePlacesApiException("Google Places did not answer"));
+
+    mockMvc.perform(post("/locations")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"googlePlaceId\":\"ChIJ-down\"}"))
+        .andExpect(status().isBadGateway())
+        .andExpect(jsonPath("$.message").value("Google Places did not answer"));
+  }
+
+  @Test
+  void getPlace_hidesTheDetailsOfAnUnexpectedError() throws Exception {
+    when(placeService.getPlace("ChIJ-boom")).thenThrow(new IllegalStateException("connection string with password"));
+
+    mockMvc.perform(get("/locations/ChIJ-boom"))
+        .andExpect(status().isInternalServerError())
+        .andExpect(jsonPath("$.message").value("An unexpected error occurred"));
+  }
+
+  @Test
+  void addPlace_answers400ForAMalformedBody() throws Exception {
+    mockMvc.perform(post("/locations")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"googlePlaceId\":"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.message").value("Request body is missing or malformed"));
+
+    verifyNoInteractions(placeService);
+  }
+
+  @Test
+  void aWrongMethodKeepsItsOwnStatus() throws Exception {
+    mockMvc.perform(get("/locations"))
+        .andExpect(status().isMethodNotAllowed());
+  }
+
+  @Test
+  void getPlace_returnsTheCachedPlace() throws Exception {
+    Place place = new Place();
+    place.setId(UUID.randomUUID());
+    place.setGooglePlaceId("ChIJ-cached");
+    place.setName("Fushimi Inari");
+    when(placeService.getPlace("ChIJ-cached")).thenReturn(Optional.of(place));
+
+    mockMvc.perform(get("/locations/ChIJ-cached"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.name").value("Fushimi Inari"));
   }
 }

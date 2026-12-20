@@ -1,5 +1,6 @@
 package com.travelbuddy.expenseservice.controller;
 
+import com.travelbuddy.expenseservice.exception.InvalidRequestException;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
@@ -129,5 +130,15 @@ class ExpenseControllerTest {
     mockMvc.perform(delete("/expenses/trips/{t}/items/{i}", TRIP, ITEM).header("X-User-Id", "u1"))
         .andExpect(status().isNoContent());
     verify(service).delete(TRIP, ITEM, "u1");
+  }
+
+  @Test
+  void aBusinessRuleFailureIsABadRequestWithItsMessage() throws Exception {
+    when(service.create(eq(TRIP), eq("u1"), any())).thenThrow(new InvalidRequestException("Amount must be positive"));
+
+    mockMvc.perform(post("/expenses/trips/{id}/items", TRIP).header("X-User-Id", "u1")
+            .contentType(MediaType.APPLICATION_JSON).content(VALID))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.message").value("Amount must be positive"));
   }
 }
