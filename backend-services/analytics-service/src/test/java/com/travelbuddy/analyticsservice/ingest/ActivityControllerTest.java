@@ -124,6 +124,81 @@ class ActivityControllerTest {
         .andExpect(header().string("Retry-After", "5"));
   }
 
+  @Test
+  void rejectsBlankUserIdWith401() throws Exception {
+    mockMvc.perform(post("/activity")
+            .header("X-User-Id", "   ")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"events\":[" + validPanelEvent("u1") + "]}"))
+        .andExpect(status().isUnauthorized());
+
+    verify(publisher, never()).publish(any(), any(), any(), any());
+  }
+
+  @Test
+  void rejectsMalformedJsonAndEmptyEventsArrayWith400() throws Exception {
+    mockMvc.perform(post("/activity")
+            .header("X-User-Id", "u-bad")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{not-json"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.error").value("Malformed JSON body"));
+
+    mockMvc.perform(post("/activity")
+            .header("X-User-Id", "u-bad")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"events\":[]}"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.error").value("events must be a non-empty array"));
+
+    mockMvc.perform(post("/activity")
+            .header("X-User-Id", "u-bad")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("null"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.error").value("events must be a non-empty array"));
+
+    verify(publisher, never()).publish(any(), any(), any(), any());
+  }
+
+  @Test
+  void rejectsInvalidEnvelopesIndividuallyAndAcceptsValidEventsWithTraceparent() throws Exception {
+    String body = """
+        {
+          "droppedSinceLastBatch": 3,
+          "events": [
+            null,
+            "not-an-object",
+            {"eventId":"not-a-uuid","eventType":"PanelOpened","occurredAt":"2026-12-21T00:00:00Z","data":{}},
+            {"eventId":"55555555-5555-4555-8555-555555555511","eventType":123,"occurredAt":"2026-12-21T00:00:00Z","data":{}},
+            {"eventId":"55555555-5555-4555-8555-555555555512","eventType":"PanelOpened","occurredAt":"bad-time","data":{}},
+            {"eventId":"55555555-5555-4555-8555-555555555513","eventType":"PanelOpened","occurredAt":"2026-12-21T00:00:00Z","data":"not-an-object"},
+            {"eventType":"PanelOpened","occurredAt":"2026-12-21T00:00:00Z","data":{}},
+            %s
+          ]
+        }
+        """.formatted(validPanelEvent("forged"));
+
+    mockMvc.perform(post("/activity")
+            .header("X-User-Id", "real-user-2")
+            .header("X-Correlation-Id", "corr-456")
+            .header("traceparent", "00-abc-def-01")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(body))
+        .andExpect(status().isAccepted())
+        .andExpect(jsonPath("$.accepted").value(1))
+        .andExpect(jsonPath("$.rejected.length()").value(7))
+        .andExpect(jsonPath("$.rejected[0].reason").value("event must be a JSON object"))
+        .andExpect(jsonPath("$.rejected[1].reason").value("event must be a JSON object"))
+        .andExpect(jsonPath("$.rejected[2].reason").value("invalid eventId"))
+        .andExpect(jsonPath("$.rejected[3].reason").value("unknown eventType"))
+        .andExpect(jsonPath("$.rejected[4].reason").value("invalid occurredAt"))
+        .andExpect(jsonPath("$.rejected[5].reason").value("data must be an object"))
+        .andExpect(jsonPath("$.rejected[6].reason").value("invalid eventId"));
+
+    verify(publisher).publish(eq("real-user-2"), anyString(), eq("corr-456"), eq("00-abc-def-01"));
+  }
+
   private static String validPanelEvent(String actorId) {
     return """
         {"eventId":"55555555-5555-4555-8555-555555555502","eventType":"PanelOpened","schemaVersion":1,"occurredAt":"2026-12-21T00:00:00Z","actorId":"%s","data":{"panel":"expenses"}}

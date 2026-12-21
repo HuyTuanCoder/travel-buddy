@@ -46,8 +46,9 @@ public class UserRateLimiter {
         window.count = 0;
       }
       if (window.count + eventCount > MAX_EVENTS_PER_WINDOW) {
-        long secondsLeft = Duration.between(now, window.windowStart.plus(WINDOW_DURATION)).toSeconds();
-        return Decision.reject(Math.max(1L, secondsLeft + 1L));
+        long millisLeft = Duration.between(now, window.windowStart.plus(WINDOW_DURATION)).toMillis();
+        long retryAfterSeconds = Math.max(1L, (millisLeft + 999L) / 1_000L);
+        return Decision.reject(retryAfterSeconds);
       }
       window.count += eventCount;
       return Decision.allow();
