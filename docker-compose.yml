@@ -540,6 +540,7 @@ services:
     volumes:
       - analytics-db-data:/var/lib/postgresql/data
       - ./backend-services/analytics-service/src/main/resources/db/migration/V1__analytics_schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./backend-services/analytics-service/src/main/resources/db/migration/V2__metric_views.sql:/docker-entrypoint-initdb.d/02-views.sql:ro
     networks:
       - travel-buddy-network
     healthcheck:

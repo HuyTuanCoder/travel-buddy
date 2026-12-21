@@ -101,11 +101,12 @@ CREATE TABLE IF NOT EXISTS user_day_activity (
 );
 
 -- Daily counts per event type. Real-time aggregation stays off (default since TimescaleDB 2.13);
--- the trailing 3-day refresh window absorbs late-arriving batches.
+-- time_bucket must reference the hypertable's primary time dimension (occurred_at), which equals
+-- occurred_at_adjusted for server events. Trailing 3-day refresh absorbs late arrivals.
 CREATE MATERIALIZED VIEW IF NOT EXISTS daily_event_counts
 WITH (timescaledb.continuous) AS
 SELECT
-    time_bucket(INTERVAL '1 day', occurred_at_adjusted) AS day,
+    time_bucket(INTERVAL '1 day', occurred_at) AS day,
     event_type,
     count(*) AS events
 FROM raw_server_events
