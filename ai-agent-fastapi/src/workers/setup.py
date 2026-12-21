@@ -115,14 +115,23 @@ celery_app.conf.update(
 
 
 @worker_init.connect
-def declare_parking_queues(**_kwargs) -> None:
+def declare_queues(**_kwargs) -> None:
     """
-    Creates the dead-letter exchange and the parking queues before the worker takes any job. Without them a
-    message the work queue gives up on would be dropped, since RabbitMQ discards what it cannot route.
-    Runs in the worker's main process, on a short-lived connection that is closed before any child forks.
+    Idempotently declares the dead-letter exchange, parking queues, and all work queues before the worker's
+    Consumer bootsteps start.
+
+    Two reasons this runs on every worker instead of letting each worker declare only its own `-Q` queue:
+    1. Without the parking queues and dead-letter exchange, messages exceeding `x-delivery-limit` are dropped.
+    2. Celery 5.6's `DelayedDelivery` bootstep binds every queue in `app.amqp.queues` (both `chat` and `memory`),
+       even when the worker consumes only one with `-Q`. Without pre-declaring both work queues here, whichever
+       worker boots first hits a RabbitMQ 404 on the other worker's exchange and disables native delayed delivery.
+
+    Runs in the worker's main process on a short-lived connection closed before any prefork child spawns.
+    Declaring a queue does not cause this worker to consume it.
     """
     with celery_app.connection_for_write() as connection:
         connection.ensure_connection(max_retries=5)
         channel = connection.default_channel
-        for queue in PARKING_QUEUES:
+        # Parking queues first so the dead-letter exchange exists before work queues can route into it.
+        for queue in (*PARKING_QUEUES, *celery_app.conf.task_queues):
             queue.bind(channel).declare()

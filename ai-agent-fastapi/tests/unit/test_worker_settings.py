@@ -124,3 +124,40 @@ def test_queued_jobs_survive_a_recreated_broker():
     assert broker["hostname"] == "rabbitmq"
     assert "rabbitmq-data:/var/lib/rabbitmq" in broker["volumes"]
     assert "rabbitmq-data" in compose["volumes"]
+
+
+def test_worker_init_declares_parking_and_all_work_queues(monkeypatch: pytest.MonkeyPatch):
+    """
+    Guards against Celery's DelayedDelivery startup race: whichever worker starts first must
+    pre-declare both work queues and both parking queues before Consumer bootsteps bind them.
+    """
+    import src.workers.setup as worker_setup
+
+    declared: list[str] = []
+
+    class _FakeBoundQueue:
+        def __init__(self, name: str):
+            self.name = name
+
+        def declare(self):
+            declared.append(self.name)
+
+    class _FakeConnection:
+        default_channel = object()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def ensure_connection(self, max_retries: int):
+            assert max_retries == 5
+
+    monkeypatch.setattr(worker_setup.celery_app, "connection_for_write", lambda: _FakeConnection())
+    for queue in (*worker_setup.PARKING_QUEUES, *worker_setup.celery_app.conf.task_queues):
+        monkeypatch.setattr(queue, "bind", lambda _channel, q=queue: _FakeBoundQueue(q.name))
+
+    worker_setup.declare_queues()
+
+    assert declared == ["chat.dead-letter", "memory.dead-letter", "chat", "memory"]

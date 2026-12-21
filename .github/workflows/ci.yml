@@ -96,6 +96,8 @@ jobs:
       - run: poetry install --no-interaction --no-root
       # The gRPC stubs are generated from shared-proto/ and are not committed
       - run: bash scripts/generate_protos.sh
+      # Static analysis runs in CI (locked via poetry.lock), never inside the runtime Dockerfile
+      - run: poetry run ruff check src/
       # Live Gemini evaluations are excluded by the default "-m 'not eval'" in pyproject.toml
       - run: poetry run pytest -q --cov=src --cov-branch --cov-report=json:coverage.json
       - uses: actions/upload-artifact@v7
