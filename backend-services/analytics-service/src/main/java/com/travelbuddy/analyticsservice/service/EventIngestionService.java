@@ -2,6 +2,7 @@ package com.travelbuddy.analyticsservice.service;
 
 import com.travelbuddy.analyticsservice.consumer.SchemaValidator;
 import com.travelbuddy.analyticsservice.consumer.ValidationResult;
+import com.travelbuddy.analyticsservice.metrics.AnalyticsMetrics;
 import com.travelbuddy.analyticsservice.repository.AnalyticsRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -32,18 +33,21 @@ public class EventIngestionService {
   private final ActorRefService actorRefService;
   private final AnalyticsRepository repository;
   private final FactProjector factProjector;
+  private final AnalyticsMetrics metrics;
 
   public EventIngestionService(
       ObjectMapper objectMapper,
       SchemaValidator schemaValidator,
       ActorRefService actorRefService,
       AnalyticsRepository repository,
-      FactProjector factProjector) {
+      FactProjector factProjector,
+      AnalyticsMetrics metrics) {
     this.objectMapper = objectMapper;
     this.schemaValidator = schemaValidator;
     this.actorRefService = actorRefService;
     this.repository = repository;
     this.factProjector = factProjector;
+    this.metrics = metrics;
   }
 
   /**
@@ -59,6 +63,8 @@ public class EventIngestionService {
       envelope = objectMapper.readTree(rawJson);
     } catch (JacksonException ex) {
       repository.insertQuarantine(metadata.topic(), null, "invalid JSON: " + ex.getOriginalMessage(), null, receivedAt);
+      metrics.recordQuarantined("invalid_json");
+      metrics.recordIngested(IngestionOutcome.QUARANTINED.name(), "unknown", null);
       logOutcome(null, null, metadata, IngestionOutcome.QUARANTINED, startNanos);
       return IngestionOutcome.QUARANTINED;
     }
@@ -98,6 +104,8 @@ public class EventIngestionService {
             String.join("; ", validation.errors()),
             safePayload,
             receivedAt);
+        metrics.recordQuarantined("schema_invalid");
+        metrics.recordIngested(IngestionOutcome.QUARANTINED.name(), textOrNull(envelope, "source"), null);
         logOutcome(eventIdText, eventType, metadata, IngestionOutcome.QUARANTINED, startNanos);
         return IngestionOutcome.QUARANTINED;
       }
@@ -136,6 +144,7 @@ public class EventIngestionService {
           projectedJson);
 
       if (inserted == 0) {
+        metrics.recordIngested(IngestionOutcome.DUPLICATE.name(), source, occurredAt);
         logOutcome(eventId.toString(), eventType, metadata, IngestionOutcome.DUPLICATE, startNanos);
         return IngestionOutcome.DUPLICATE;
       }
@@ -148,6 +157,7 @@ public class EventIngestionService {
           occurredAtAdjusted,
           sessionId != null,
           validation.projectedData());
+      metrics.recordIngested(IngestionOutcome.ACCEPTED.name(), source, occurredAt);
       logOutcome(eventId.toString(), eventType, metadata, IngestionOutcome.ACCEPTED, startNanos);
       return IngestionOutcome.ACCEPTED;
     } finally {

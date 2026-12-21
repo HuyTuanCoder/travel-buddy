@@ -1,5 +1,6 @@
 package com.travelbuddy.analyticsservice.service;
 
+import com.travelbuddy.analyticsservice.metrics.AnalyticsMetrics;
 import com.travelbuddy.analyticsservice.repository.AnalyticsRepository;
 import com.travelbuddy.analyticsservice.repository.AnalyticsRepository.TripLifecycleRow;
 import org.slf4j.Logger;
@@ -26,11 +27,13 @@ public class FactProjector {
   private static final Logger log = LoggerFactory.getLogger(FactProjector.class);
 
   private final AnalyticsRepository repository;
+  private final AnalyticsMetrics metrics;
   // Updated from concurrent consumer threads; AtomicLong keeps gap counting lock-free and race-free.
   private final AtomicLong sequenceGaps = new AtomicLong();
 
-  public FactProjector(AnalyticsRepository repository) {
+  public FactProjector(AnalyticsRepository repository, AnalyticsMetrics metrics) {
     this.repository = repository;
+    this.metrics = metrics;
   }
 
   /**
@@ -78,6 +81,7 @@ public class FactProjector {
       }
       if (current.lastSeq() > 0 && seq > current.lastSeq() + 1) {
         long gaps = sequenceGaps.incrementAndGet();
+        metrics.recordSequenceGap();
         log.warn("Sequence gap detected tripId={} expectedSeq={} incomingSeq={} totalGaps={}",
             tripId, current.lastSeq() + 1, seq, gaps);
       }
