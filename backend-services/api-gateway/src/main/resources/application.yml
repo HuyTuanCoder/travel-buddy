@@ -35,6 +35,10 @@ spring:
               uri: http://ai-agent-fastapi:8007
               predicates:
                 - Path=/ai/**
+            - id: analytics-service
+              uri: http://analytics-service:8008
+              predicates:
+                - Path=/activity/**
 
 server:
   port: 8000
