@@ -1,0 +1,99 @@
+{
+  "uid": "tb-this-week",
+  "title": "This week",
+  "schemaVersion": 40,
+  "version": 1,
+  "editable": false,
+  "timezone": "utc",
+  "refresh": "",
+  "time": {
+    "from": "now-30d",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Weekly active users (distinct actors + total events)",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "analytics-db"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "analytics-db"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT week, active_users, total_events FROM weekly_active_users LIMIT 12;"
+        }
+      ],
+      "options": {}
+    },
+    {
+      "id": 2,
+      "title": "Events by source (last 28 days)",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "analytics-db"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "analytics-db"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT source, count(*) AS events, count(DISTINCT actor_ref) AS distinct_users FROM raw_events WHERE occurred_at_adjusted >= now() - INTERVAL '28 days' GROUP BY source;"
+        }
+      ],
+      "options": {}
+    },
+    {
+      "id": 3,
+      "title": "Browser feature usage (last 28 days)",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "analytics-db"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 24,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "analytics-db"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT event_type, feature_key, events, distinct_users FROM feature_usage_28d LIMIT 25;"
+        }
+      ],
+      "options": {}
+    }
+  ]
+}

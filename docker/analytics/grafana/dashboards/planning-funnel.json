@@ -1,0 +1,71 @@
+{
+  "uid": "tb-planning-funnel",
+  "title": "Planning funnel",
+  "schemaVersion": 40,
+  "version": 1,
+  "editable": false,
+  "timezone": "utc",
+  "refresh": "",
+  "time": {
+    "from": "now-30d",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Planning funnel by creation month (counts and % with n)",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "analytics-db"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "analytics-db"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT creation_month, created_n, dated, dated_pct, first_stop, first_stop_pct, first_invite, first_invite_pct, second_member, second_member_pct, started, started_pct FROM planning_funnel LIMIT 12;"
+        }
+      ],
+      "options": {}
+    },
+    {
+      "id": 2,
+      "title": "Stalled trips (>7 days, zero stops)",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "analytics-db"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 10,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "analytics-db"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT trip_id, destination_country, collaboration_mode, created_at, dated_at FROM trip_lifecycle WHERE deleted_at IS NULL AND first_stop_at IS NULL AND created_at < now() - INTERVAL '7 days' ORDER BY created_at ASC;"
+        }
+      ],
+      "options": {}
+    }
+  ]
+}

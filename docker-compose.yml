@@ -19,6 +19,7 @@ volumes:
   qdrant-data:
   langfuse-data:
   analytics-db-data:
+  grafana-data:
 
 # SHARED HEALTH CHECK
 # Every Spring Boot service answers GET /actuator/health with {"status":"UP"} once it
@@ -563,10 +564,37 @@ services:
       SPRING_DATASOURCE_USERNAME: ${ANALYTICS_DB_USER}
       SPRING_DATASOURCE_PASSWORD: ${ANALYTICS_DB_PASSWORD}
       SERVER_PORT: 8008
+      ANALYTICS_KAFKA_ENABLED: ${ANALYTICS_KAFKA_ENABLED:-false}
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS:-kafka:9092}
+      ANALYTICS_ACTUATOR_EXPOSURE: ${ANALYTICS_ACTUATOR_EXPOSURE:-health,prometheus}
       JAVA_TOOL_OPTIONS: "-Xmx256m -Xms256m"
     networks:
       - travel-buddy-network
     healthcheck: *java-healthcheck
+    depends_on:
+      analytics-db:
+        condition: service_healthy
+
+  # Grafana (Product dashboards folder, provisioned from docker/analytics/grafana/)
+  # Bound to host port 3001 to avoid clashing with Langfuse on port 3000.
+  grafana:
+    image: grafana/grafana:13.4.0
+    container_name: travel-buddy-grafana
+    profiles: ["analytics"]
+    ports:
+      - "3001:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:?set GRAFANA_ADMIN_USER in .env}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
+      ANALYTICS_DB_USER: ${ANALYTICS_DB_USER}
+      ANALYTICS_DB_PASSWORD: ${ANALYTICS_DB_PASSWORD}
+      ANALYTICS_DB_NAME: ${ANALYTICS_DB_NAME}
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./docker/analytics/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./docker/analytics/grafana/dashboards:/var/lib/grafana/dashboards/product:ro
+    networks:
+      - travel-buddy-network
     depends_on:
       analytics-db:
         condition: service_healthy

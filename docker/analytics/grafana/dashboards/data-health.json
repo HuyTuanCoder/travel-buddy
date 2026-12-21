@@ -1,0 +1,99 @@
+{
+  "uid": "tb-data-health",
+  "title": "Data health",
+  "schemaVersion": 40,
+  "version": 1,
+  "editable": false,
+  "timezone": "utc",
+  "refresh": "30s",
+  "time": {
+    "from": "now-30d",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Newest event freshness per source (seconds)",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "analytics-db"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "analytics-db"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT source, max(occurred_at) AS newest_event, round(extract(epoch FROM (now() - max(occurred_at)))) AS lag_seconds FROM raw_events GROUP BY source;"
+        }
+      ],
+      "options": {}
+    },
+    {
+      "id": 2,
+      "title": "Un-replayed quarantine by reason",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "analytics-db"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "analytics-db"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT topic, event_type, reason, count(*) AS rejected_count, max(received_at) AS last_seen FROM quarantine WHERE replayed_at IS NULL GROUP BY 1, 2, 3 ORDER BY rejected_count DESC;"
+        }
+      ],
+      "options": {}
+    },
+    {
+      "id": 3,
+      "title": "Daily event volume (last 30 days)",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "analytics-db"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 7,
+        "w": 24,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "analytics-db"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT occurred_at_adjusted::date AS day, source, count(*) AS events FROM raw_events WHERE occurred_at_adjusted >= now() - INTERVAL '30 days' GROUP BY 1, 2 ORDER BY 1 DESC, 2;"
+        }
+      ],
+      "options": {}
+    }
+  ]
+}

@@ -59,6 +59,7 @@ jobs:
           - itinerary-service
           - location-service
           - notification-service
+          - analytics-service
     defaults:
       run:
         working-directory: backend-services/${{ matrix.service }}

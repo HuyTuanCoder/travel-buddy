@@ -1,0 +1,127 @@
+{
+  "uid": "tb-collaboration",
+  "title": "Collaboration",
+  "schemaVersion": 40,
+  "version": 1,
+  "editable": false,
+  "timezone": "utc",
+  "refresh": "",
+  "time": {
+    "from": "now-30d",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "North Star: trips planned together (with n)",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "analytics-db"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "analytics-db"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT month, started_trips_n, collaborative_trips, collaborative_pct FROM trips_planned_together LIMIT 12;"
+        }
+      ],
+      "options": {}
+    },
+    {
+      "id": 2,
+      "title": "Invite acceptance and median hours (with n)",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "analytics-db"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "analytics-db"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT invite_month, accepted, declined, pending, sample_size_n, acceptance_pct, median_hours_to_accept FROM invite_acceptance LIMIT 12;"
+        }
+      ],
+      "options": {}
+    },
+    {
+      "id": 3,
+      "title": "Suggestion acceptance (with n)",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "analytics-db"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "analytics-db"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT month, accepted, rejected, sample_size_n, acceptance_pct FROM suggestion_acceptance LIMIT 12;"
+        }
+      ],
+      "options": {}
+    },
+    {
+      "id": 4,
+      "title": "AI share of added stops (with n)",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "analytics-db"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "analytics-db"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT month, ai_stops, sample_size_n, ai_share_pct FROM ai_share_of_stops LIMIT 12;"
+        }
+      ],
+      "options": {}
+    }
+  ]
+}

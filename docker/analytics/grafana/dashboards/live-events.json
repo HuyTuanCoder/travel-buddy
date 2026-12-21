@@ -1,0 +1,43 @@
+{
+  "uid": "tb-live-events",
+  "title": "Live events",
+  "schemaVersion": 40,
+  "version": 1,
+  "editable": false,
+  "timezone": "utc",
+  "refresh": "5s",
+  "time": {
+    "from": "now-30d",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Last 50 events (auto-refresh 5 s)",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "analytics-db"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 16
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "analytics-db"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT occurred_at_adjusted, received_at, source, event_type, trip_id, actor_ref, app_version, data FROM raw_events ORDER BY received_at DESC LIMIT 50;"
+        }
+      ],
+      "options": {}
+    }
+  ]
+}

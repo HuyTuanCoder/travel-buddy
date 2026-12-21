@@ -1,0 +1,58 @@
+{
+  "uid": "tb-trip-explorer",
+  "title": "Trip explorer",
+  "schemaVersion": 40,
+  "version": 1,
+  "editable": false,
+  "timezone": "utc",
+  "refresh": "",
+  "time": {
+    "from": "now-30d",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Ordered events for selected trip (no titles or free text)",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "analytics-db"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 16
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "analytics-db"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT occurred_at_adjusted, seq, source, event_type, actor_ref, data FROM raw_events WHERE trip_id::text = '$trip_id' ORDER BY occurred_at_adjusted ASC, seq ASC NULLS LAST;"
+        }
+      ],
+      "options": {}
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "trip_id",
+        "label": "Trip (country | created)",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "analytics-db"
+        },
+        "query": "SELECT trip_id::text AS __value, coalesce(destination_country, '??') || ' | ' || to_char(created_at, 'YYYY-MM-DD') AS __text FROM trip_lifecycle ORDER BY created_at DESC NULLS LAST LIMIT 50;",
+        "refresh": 1
+      }
+    ]
+  }
+}
