@@ -93,11 +93,11 @@ CREATE TABLE IF NOT EXISTS trip_lifecycle (
 -- One row per pseudonymous person per active UTC day (used for WAU and retention cohorts).
 CREATE TABLE IF NOT EXISTS user_day_activity (
     actor_ref      uuid        NOT NULL,
-    day            date        NOT NULL,
+    activity_day   date        NOT NULL,
     event_count    int         NOT NULL DEFAULT 0,
     session_count  int         NOT NULL DEFAULT 0,
     first_event_at timestamptz NOT NULL,
-    PRIMARY KEY (actor_ref, day)
+    PRIMARY KEY (actor_ref, activity_day)
 );
 
 -- Daily counts per event type. Real-time aggregation stays off (default since TimescaleDB 2.13);
