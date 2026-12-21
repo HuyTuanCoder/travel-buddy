@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://travel-buddy.local/schemas/events/InvitationDeclined.v1.json",
+  "title": "InvitationDeclinedV1",
+  "description": "An invited user declined a trip invitation.",
+  "x-event-source": "server",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "invitationId"
+  ],
+  "properties": {
+    "invitationId": {
+      "type": "string",
+      "format": "uuid"
+    }
+  }
+}

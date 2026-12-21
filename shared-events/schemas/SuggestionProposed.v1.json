@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://travel-buddy.local/schemas/events/SuggestionProposed.v1.json",
+  "title": "SuggestionProposedV1",
+  "description": "An editor submitted a suggestion in Review mode.",
+  "x-event-source": "server",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "suggestionId",
+    "kind"
+  ],
+  "properties": {
+    "suggestionId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "STOP_CHANGE",
+        "NEW_STOP",
+        "DAY_REMOVE",
+        "NEW_DAY",
+        "SWAP_DAYS"
+      ]
+    }
+  }
+}

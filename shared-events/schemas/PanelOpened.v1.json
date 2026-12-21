@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://travel-buddy.local/schemas/events/PanelOpened.v1.json",
+  "title": "PanelOpenedV1",
+  "description": "A side panel transitioned from closed to open on the trip page.",
+  "x-event-source": "browser",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "panel"
+  ],
+  "properties": {
+    "panel": {
+      "type": "string",
+      "enum": [
+        "members",
+        "suggestions",
+        "expenses",
+        "timeline",
+        "map",
+        "chat"
+      ]
+    }
+  }
+}

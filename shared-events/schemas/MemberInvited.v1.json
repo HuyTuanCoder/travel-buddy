@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://travel-buddy.local/schemas/events/MemberInvited.v1.json",
+  "title": "MemberInvitedV1",
+  "description": "A trip owner or editor invited someone to a trip.",
+  "x-event-source": "server",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "invitationId",
+    "inviteeId",
+    "role",
+    "method"
+  ],
+  "properties": {
+    "invitationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "inviteeId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "role": {
+      "type": "string",
+      "enum": [
+        "OWNER",
+        "EDITOR",
+        "VIEWER"
+      ]
+    },
+    "method": {
+      "type": "string",
+      "enum": [
+        "id",
+        "email"
+      ]
+    }
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://travel-buddy.local/schemas/events/UserRegistered.v1.json",
+  "title": "UserRegisteredV1",
+  "description": "A new user account was registered (no extra properties).",
+  "x-event-source": "server",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [],
+  "properties": {}
+}

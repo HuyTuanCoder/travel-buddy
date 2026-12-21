@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://travel-buddy.local/schemas/events/MemberRoleChanged.v1.json",
+  "title": "MemberRoleChangedV1",
+  "description": "A member's role on a trip was updated.",
+  "x-event-source": "server",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "targetId",
+    "role"
+  ],
+  "properties": {
+    "targetId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "role": {
+      "type": "string",
+      "enum": [
+        "OWNER",
+        "EDITOR",
+        "VIEWER"
+      ]
+    }
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://travel-buddy.local/schemas/events/MemberRemoved.v1.json",
+  "title": "MemberRemovedV1",
+  "description": "A member was removed from or left a trip.",
+  "x-event-source": "server",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "targetId",
+    "role",
+    "selfRemoved"
+  ],
+  "properties": {
+    "targetId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "role": {
+      "type": "string",
+      "enum": [
+        "OWNER",
+        "EDITOR",
+        "VIEWER"
+      ]
+    },
+    "selfRemoved": {
+      "type": "boolean"
+    }
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://travel-buddy.local/schemas/events/CalendarExported.v1.json",
+  "title": "CalendarExportedV1",
+  "description": "The browser successfully generated and downloaded an .ics file.",
+  "x-event-source": "browser",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "dayCount",
+    "stopCount"
+  ],
+  "properties": {
+    "dayCount": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "stopCount": {
+      "type": "integer",
+      "minimum": 0
+    }
+  }
+}

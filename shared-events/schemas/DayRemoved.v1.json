@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://travel-buddy.local/schemas/events/DayRemoved.v1.json",
+  "title": "DayRemovedV1",
+  "description": "A day was removed from an itinerary.",
+  "x-event-source": "server",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "dayNumber"
+  ],
+  "properties": {
+    "dayNumber": {
+      "type": "integer",
+      "minimum": 1
+    }
+  }
+}

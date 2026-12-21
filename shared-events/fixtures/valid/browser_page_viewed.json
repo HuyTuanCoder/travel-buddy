@@ -1,0 +1,14 @@
+{
+  "eventId": "55555555-5555-4555-8555-555555555501",
+  "eventType": "PageViewed",
+  "schemaVersion": 1,
+  "occurredAt": "2026-12-20T14:03:11.204Z",
+  "tripId": "22222222-2222-4222-8222-222222222222",
+  "source": "browser",
+  "sessionId": "33333333-3333-4333-8333-333333333333",
+  "sentAt": "2026-12-20T14:03:14.010Z",
+  "appVersion": "2026.12.20-ab0433e",
+  "data": {
+    "route": "/trips/:id"
+  }
+}

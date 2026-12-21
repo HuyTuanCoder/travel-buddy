@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://travel-buddy.local/schemas/events/StopMoved.v1.json",
+  "title": "StopMovedV1",
+  "description": "A stop was moved or reordered within an itinerary.",
+  "x-event-source": "server",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "stopType",
+    "dayNumber"
+  ],
+  "properties": {
+    "stopType": {
+      "type": "string",
+      "enum": [
+        "ATTRACTION",
+        "LODGING",
+        "RESTAURANT",
+        "TRANSIT"
+      ]
+    },
+    "dayNumber": {
+      "type": "integer",
+      "minimum": 1
+    }
+  }
+}

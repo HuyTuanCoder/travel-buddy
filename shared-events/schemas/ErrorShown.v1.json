@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://travel-buddy.local/schemas/events/ErrorShown.v1.json",
+  "title": "ErrorShownV1",
+  "description": "A user-visible error occurred (throttled per kind and route).",
+  "x-event-source": "browser",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "kind",
+    "route"
+  ],
+  "properties": {
+    "kind": {
+      "type": "string",
+      "enum": [
+        "page_crash",
+        "not_found",
+        "network",
+        "server",
+        "rejected"
+      ]
+    },
+    "route": {
+      "type": "string",
+      "pattern": "^/[a-z0-9/:_-]*$"
+    },
+    "status": {
+      "type": "integer",
+      "minimum": 100,
+      "maximum": 599
+    }
+  }
+}

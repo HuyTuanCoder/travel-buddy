@@ -1,0 +1,12 @@
+{
+  "eventId": "88888888-8888-4888-8888-888888888802",
+  "eventType": "TripFiltersUsed",
+  "schemaVersion": 1,
+  "occurredAt": "2026-12-20T14:03:11.204Z",
+  "source": "browser",
+  "data": {
+    "filter": "search",
+    "resultBucket": "1-5",
+    "query": "Kyoto"
+  }
+}

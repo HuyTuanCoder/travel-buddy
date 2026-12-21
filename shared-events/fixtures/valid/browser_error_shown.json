@@ -1,0 +1,13 @@
+{
+  "eventId": "55555555-5555-4555-8555-555555555505",
+  "eventType": "ErrorShown",
+  "schemaVersion": 1,
+  "occurredAt": "2026-12-20T14:03:11.204Z",
+  "source": "browser",
+  "sessionId": "33333333-3333-4333-8333-333333333333",
+  "data": {
+    "kind": "server",
+    "route": "/trips/:id",
+    "status": 503
+  }
+}

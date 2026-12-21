@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://travel-buddy.local/schemas/events/envelope.v1.json",
+  "title": "AnalyticsEventEnvelopeV1",
+  "description": "Shared envelope for Travel Buddy server domain events and browser activity events.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "eventId",
+    "eventType",
+    "schemaVersion",
+    "occurredAt",
+    "source",
+    "data"
+  ],
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Unique event ID generated once at the source and reused on retries for idempotency."
+    },
+    "eventType": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Za-z0-9]+$",
+      "description": "PascalCase object + past-tense action matching schemas/<eventType>.v<schemaVersion>.json."
+    },
+    "schemaVersion": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Schema version integer matching the filename suffix."
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "RFC 3339 UTC timestamp when the action occurred. Never overwritten; clock skew goes in occurred_at_adjusted."
+    },
+    "actorId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "User UUID. Required on server events; overwritten by api-gateway X-User-Id on browser events."
+    },
+    "tripId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Trip UUID when the event belongs to a trip."
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Per-trip monotonically increasing sequence number stamped in the producer's outbox transaction (messaging plan 13.3). Used to detect stale/reordered events and gaps instead of relying on wall-clock time."
+    },
+    "correlationId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Cross-service request correlation ID propagated by CorrelationIdFilter."
+    },
+    "producer": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "Emitting backend service name (server events only)."
+    },
+    "source": {
+      "type": "string",
+      "enum": ["server", "browser"],
+      "description": "Origin plane for retention routing (raw_server_events vs. raw_browser_events)."
+    },
+    "sessionId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Browser planning session ID rotated after 30 idle minutes (browser events only)."
+    },
+    "sentAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Browser clock timestamp when the batch left the client (used to estimate clock skew)."
+    },
+    "receivedAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Server timestamp stamped by the ingest endpoint on arrival."
+    },
+    "appVersion": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "Build release identifier (e.g. 2026.12.20-ab0433e or dev)."
+    },
+    "data": {
+      "type": "object",
+      "description": "Event-specific properties validated against schemas/<eventType>.v<schemaVersion>.json."
+    }
+  }
+}

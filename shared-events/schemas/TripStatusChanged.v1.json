@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://travel-buddy.local/schemas/events/TripStatusChanged.v1.json",
+  "title": "TripStatusChangedV1",
+  "description": "A trip transitioned between lifecycle statuses.",
+  "x-event-source": "server",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "from",
+    "to",
+    "automatic"
+  ],
+  "properties": {
+    "from": {
+      "type": "string",
+      "enum": [
+        "DRAFT",
+        "UPCOMING",
+        "ONGOING",
+        "COMPLETED",
+        "CANCELLED"
+      ]
+    },
+    "to": {
+      "type": "string",
+      "enum": [
+        "DRAFT",
+        "UPCOMING",
+        "ONGOING",
+        "COMPLETED",
+        "CANCELLED"
+      ]
+    },
+    "automatic": {
+      "type": "boolean"
+    }
+  }
+}

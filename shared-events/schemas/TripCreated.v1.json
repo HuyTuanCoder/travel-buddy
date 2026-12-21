@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://travel-buddy.local/schemas/events/TripCreated.v1.json",
+  "title": "TripCreatedV1",
+  "description": "A new trip itinerary was created.",
+  "x-event-source": "server",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "hasDates",
+    "collaborationMode"
+  ],
+  "properties": {
+    "destinationCountry": {
+      "type": "string",
+      "pattern": "^[A-Z]{2}$"
+    },
+    "hasDates": {
+      "type": "boolean"
+    },
+    "collaborationMode": {
+      "type": "string",
+      "enum": [
+        "OPEN",
+        "REVIEW"
+      ]
+    }
+  }
+}

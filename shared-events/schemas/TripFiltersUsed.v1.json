@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://travel-buddy.local/schemas/events/TripFiltersUsed.v1.json",
+  "title": "TripFiltersUsedV1",
+  "description": "A trips-list filter changed (search text is never recorded).",
+  "x-event-source": "browser",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "filter",
+    "resultBucket"
+  ],
+  "properties": {
+    "filter": {
+      "type": "string",
+      "enum": [
+        "tab",
+        "search",
+        "destination"
+      ]
+    },
+    "resultBucket": {
+      "type": "string",
+      "enum": [
+        "0",
+        "1-5",
+        "6+"
+      ]
+    }
+  }
+}

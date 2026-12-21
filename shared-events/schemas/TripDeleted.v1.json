@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://travel-buddy.local/schemas/events/TripDeleted.v1.json",
+  "title": "TripDeletedV1",
+  "description": "A trip was permanently deleted by its owner.",
+  "x-event-source": "server",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "stopCount",
+    "memberCount",
+    "ageDays"
+  ],
+  "properties": {
+    "stopCount": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "memberCount": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "ageDays": {
+      "type": "integer",
+      "minimum": 0
+    }
+  }
+}

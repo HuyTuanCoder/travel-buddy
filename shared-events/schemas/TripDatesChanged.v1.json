@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://travel-buddy.local/schemas/events/TripDatesChanged.v1.json",
+  "title": "TripDatesChangedV1",
+  "description": "A trip's start and end dates were set or updated.",
+  "x-event-source": "server",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "startDate",
+    "endDate",
+    "dayCount"
+  ],
+  "properties": {
+    "startDate": {
+      "type": "string",
+      "format": "date"
+    },
+    "endDate": {
+      "type": "string",
+      "format": "date"
+    },
+    "dayCount": {
+      "type": "integer",
+      "minimum": 1
+    }
+  }
+}

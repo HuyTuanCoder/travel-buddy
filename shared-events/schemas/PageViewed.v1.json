@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://travel-buddy.local/schemas/events/PageViewed.v1.json",
+  "title": "PageViewedV1",
+  "description": "A signed-in user navigated to a route template.",
+  "x-event-source": "browser",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "route"
+  ],
+  "properties": {
+    "route": {
+      "type": "string",
+      "pattern": "^/[a-z0-9/:_-]*$",
+      "description": "Route template such as /trips/:id; never a raw URL or query string."
+    }
+  }
+}

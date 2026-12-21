@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://travel-buddy.local/schemas/events/StopAdded.v1.json",
+  "title": "StopAddedV1",
+  "description": "A stop was added to an itinerary day.",
+  "x-event-source": "server",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "stopType",
+    "dayNumber",
+    "origin"
+  ],
+  "properties": {
+    "stopType": {
+      "type": "string",
+      "enum": [
+        "ATTRACTION",
+        "LODGING",
+        "RESTAURANT",
+        "TRANSIT"
+      ]
+    },
+    "dayNumber": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "origin": {
+      "type": "string",
+      "enum": [
+        "MANUAL",
+        "AI_DRAFT",
+        "SUGGESTION"
+      ]
+    }
+  }
+}

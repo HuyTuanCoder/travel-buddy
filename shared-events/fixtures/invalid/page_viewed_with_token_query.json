@@ -1,0 +1,10 @@
+{
+  "eventId": "88888888-8888-4888-8888-888888888803",
+  "eventType": "PageViewed",
+  "schemaVersion": 1,
+  "occurredAt": "2026-12-20T14:03:11.204Z",
+  "source": "browser",
+  "data": {
+    "route": "/api/v1/ai-stream/chat/123/stream?token=secret"
+  }
+}

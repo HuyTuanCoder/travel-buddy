@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://travel-buddy.local/schemas/events/CollaborationModeChanged.v1.json",
+  "title": "CollaborationModeChangedV1",
+  "description": "A trip owner switched between OPEN and REVIEW mode.",
+  "x-event-source": "server",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "mode"
+  ],
+  "properties": {
+    "mode": {
+      "type": "string",
+      "enum": [
+        "OPEN",
+        "REVIEW"
+      ]
+    }
+  }
+}

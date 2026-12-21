@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://travel-buddy.local/schemas/events/DraftApplied.v1.json",
+  "title": "DraftAppliedV1",
+  "description": "Staged draft changes were saved via batch-update.",
+  "x-event-source": "server",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "actionCount",
+    "source"
+  ],
+  "properties": {
+    "actionCount": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "source": {
+      "type": "string",
+      "enum": [
+        "AI",
+        "MANUAL"
+      ]
+    }
+  }
+}

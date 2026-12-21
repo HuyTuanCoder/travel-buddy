@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://travel-buddy.local/schemas/events/ExpenseDeleted.v1.json",
+  "title": "ExpenseDeletedV1",
+  "description": "An expense was deleted (AN6: category and currency only, no amount).",
+  "x-event-source": "server",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "category",
+    "currency"
+  ],
+  "properties": {
+    "category": {
+      "type": "string",
+      "enum": [
+        "FOOD",
+        "TRANSPORT",
+        "STAY",
+        "ACTIVITY",
+        "SHOPPING",
+        "OTHER"
+      ]
+    },
+    "currency": {
+      "type": "string",
+      "pattern": "^[A-Z]{3}$"
+    }
+  }
+}
