@@ -18,27 +18,25 @@ import java.util.UUID;
 @Component
 public class CorrelationIdFilter extends OncePerRequestFilter {
 
-  public static final String CORRELATION_ID_HEADER = "X-Correlation-Id";
-
   @Override
   protected void doFilterInternal(
       HttpServletRequest request,
       HttpServletResponse response,
       FilterChain filterChain) throws ServletException, IOException {
 
-    String correlationId = request.getHeader(CORRELATION_ID_HEADER);
+    String correlationId = request.getHeader(AnalyticsConstants.CORRELATION_ID_HEADER);
     if (correlationId == null || correlationId.isEmpty()) {
       correlationId = UUID.randomUUID().toString();
     }
 
     // MDC is thread-local per servlet worker thread; always clear in finally before returning to the pool.
-    MDC.put("correlationId", correlationId);
-    response.setHeader(CORRELATION_ID_HEADER, correlationId);
+    MDC.put(AnalyticsConstants.CORRELATION_ID_KEY, correlationId);
+    response.setHeader(AnalyticsConstants.CORRELATION_ID_HEADER, correlationId);
 
     try {
       filterChain.doFilter(request, response);
     } finally {
-      MDC.remove("correlationId");
+      MDC.remove(AnalyticsConstants.CORRELATION_ID_KEY);
     }
   }
 }

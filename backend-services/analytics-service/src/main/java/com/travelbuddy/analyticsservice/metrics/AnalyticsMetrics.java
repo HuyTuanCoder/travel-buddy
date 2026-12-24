@@ -1,5 +1,6 @@
 package com.travelbuddy.analyticsservice.metrics;
 
+import com.travelbuddy.analyticsservice.config.AnalyticsConstants;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -30,8 +31,8 @@ public class AnalyticsMetrics {
     this.sequenceGaps = Counter.builder("analytics_sequence_gap_total")
         .description("Cumulative count of per-trip sequence gaps observed during projection")
         .register(registry);
-    registerFreshnessGauge("server");
-    registerFreshnessGauge("browser");
+    registerFreshnessGauge(AnalyticsConstants.SOURCE_SERVER);
+    registerFreshnessGauge(AnalyticsConstants.SOURCE_BROWSER);
   }
 
   public void recordIngested(String outcome, String source, Instant occurredAt) {

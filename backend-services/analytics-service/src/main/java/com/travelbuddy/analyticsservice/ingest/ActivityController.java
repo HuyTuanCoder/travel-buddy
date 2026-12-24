@@ -1,5 +1,7 @@
 package com.travelbuddy.analyticsservice.ingest;
 
+import com.travelbuddy.analyticsservice.config.AnalyticsConstants;
+import com.travelbuddy.analyticsservice.consumer.JsonFieldReaders;
 import com.travelbuddy.analyticsservice.consumer.SchemaValidator;
 import com.travelbuddy.analyticsservice.ingest.ActivityBatchResponse.RejectedEvent;
 import org.slf4j.Logger;
@@ -27,9 +29,9 @@ import java.util.UUID;
  * Browser activity ingest endpoint routed through {@code api-gateway} at {@code POST /activity}.
  *
  * <p>Enforces gateway-authenticated identity ({@code X-User-Id}), payload size (64 KiB) and batch
- * count (50) caps, per-user rate limiting (100 events/min), envelope checks, and synchronous
- * broker confirmation before returning {@code 202 Accepted}. Detailed payload validation happens
- * once downstream in the consumer so invalid payloads are quarantined instead of duplicated logic.
+ * count (50) caps, per-user rate limiting, envelope checks, and synchronous broker confirmation
+ * before returning {@code 202 Accepted}. Detailed payload validation happens once downstream in the
+ * consumer so invalid payloads are quarantined instead of duplicating logic.
  */
 @RestController
 public class ActivityController {
@@ -38,6 +40,7 @@ public class ActivityController {
   public static final int MAX_BATCH_EVENTS = 50;
 
   private static final Logger log = LoggerFactory.getLogger(ActivityController.class);
+  private static final String RETRY_AFTER_SECONDS = "5";
 
   private final ObjectMapper objectMapper;
   private final SchemaValidator schemaValidator;
@@ -57,18 +60,18 @@ public class ActivityController {
 
   @PostMapping("/activity")
   public ResponseEntity<?> ingest(
-      @RequestHeader(value = "X-User-Id", required = false) String userId,
-      @RequestHeader(value = "X-Correlation-Id", required = false) String correlationId,
-      @RequestHeader(value = "traceparent", required = false) String traceparent,
+      @RequestHeader(value = AnalyticsConstants.USER_ID_HEADER, required = false) String userId,
+      @RequestHeader(value = AnalyticsConstants.CORRELATION_ID_HEADER, required = false) String correlationId,
+      @RequestHeader(value = AnalyticsConstants.TRACEPARENT_HEADER, required = false) String traceparent,
       @RequestBody byte[] rawBody) {
 
     if (userId == null || userId.isBlank()) {
       return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-          .body(Map.of("error", "Missing X-User-Id header"));
+          .body(Map.of("error", "Missing " + AnalyticsConstants.USER_ID_HEADER + " header"));
     }
     if (rawBody.length > MAX_BODY_BYTES) {
       return ResponseEntity.status(HttpStatus.CONTENT_TOO_LARGE)
-          .body(Map.of("error", "Request body exceeds 64 KiB limit"));
+          .body(Map.of("error", "Request body exceeds " + (MAX_BODY_BYTES / 1024) + " KiB limit"));
     }
 
     ActivityBatchRequest batch;
@@ -82,14 +85,14 @@ public class ActivityController {
     }
     if (batch.events().size() > MAX_BATCH_EVENTS) {
       return ResponseEntity.status(HttpStatus.CONTENT_TOO_LARGE)
-          .body(Map.of("error", "Batch exceeds 50 events limit"));
+          .body(Map.of("error", "Batch exceeds " + MAX_BATCH_EVENTS + " events limit"));
     }
 
     UserRateLimiter.Decision decision = rateLimiter.tryAcquire(userId, batch.events().size());
     if (!decision.allowed()) {
       return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
           .header(HttpHeaders.RETRY_AFTER, String.valueOf(decision.retryAfterSeconds()))
-          .body(Map.of("error", "Rate limit exceeded (100 events/minute)"));
+          .body(Map.of("error", "Rate limit exceeded (" + rateLimiter.maxEventsPerWindow() + " events/minute)"));
     }
 
     if (batch.droppedSinceLastBatch() != null && batch.droppedSinceLastBatch() > 0) {
@@ -97,11 +100,31 @@ public class ActivityController {
           batch.droppedSinceLastBatch(), userId);
     }
 
-    Instant receivedAt = Instant.now();
     List<RejectedEvent> rejected = new ArrayList<>();
-    List<String> toPublish = new ArrayList<>();
+    List<String> toPublish = validateAndStamp(batch.events(), userId, Instant.now(), rejected);
 
-    for (JsonNode event : batch.events()) {
+    for (String payload : toPublish) {
+      try {
+        publisher.publish(userId, payload, correlationId, traceparent);
+      } catch (BrokerUnavailableException ex) {
+        log.error("Failed to confirm ui.events publish userId={} error={}", userId, ex.getMessage());
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+            .header(HttpHeaders.RETRY_AFTER, RETRY_AFTER_SECONDS)
+            .body(Map.of("error", "Event broker unavailable; retry with the same eventIds"));
+      }
+    }
+
+    return ResponseEntity.status(HttpStatus.ACCEPTED)
+        .body(new ActivityBatchResponse(toPublish.size(), rejected));
+  }
+
+  private List<String> validateAndStamp(
+      List<JsonNode> events,
+      String userId,
+      Instant receivedAt,
+      List<RejectedEvent> rejected) {
+    List<String> toPublish = new ArrayList<>(events.size());
+    for (JsonNode event : events) {
       String reason = checkEnvelope(event);
       if (reason != null) {
         String eventId = event != null && event.has("eventId") ? event.path("eventId").asString(null) : null;
@@ -112,39 +135,26 @@ public class ActivityController {
       ObjectNode stamped = ((ObjectNode) event.deepCopy());
       stamped.put("actorId", userId);
       stamped.put("receivedAt", receivedAt.toString());
-      stamped.put("source", "browser");
+      stamped.put("source", AnalyticsConstants.SOURCE_BROWSER);
       toPublish.add(objectMapper.writeValueAsString(stamped));
     }
-
-    for (String payload : toPublish) {
-      try {
-        publisher.publish(userId, payload, correlationId, traceparent);
-      } catch (BrokerUnavailableException ex) {
-        log.error("Failed to confirm ui.events publish userId={} error={}", userId, ex.getMessage());
-        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
-            .header(HttpHeaders.RETRY_AFTER, "5")
-            .body(Map.of("error", "Event broker unavailable; retry with the same eventIds"));
-      }
-    }
-
-    return ResponseEntity.status(HttpStatus.ACCEPTED)
-        .body(new ActivityBatchResponse(toPublish.size(), rejected));
+    return toPublish;
   }
 
   private String checkEnvelope(JsonNode event) {
     if (event == null || !event.isObject()) {
       return "event must be a JSON object";
     }
-    String eventId = textOrNull(event, "eventId");
+    String eventId = JsonFieldReaders.textOrNull(event, "eventId");
     if (eventId == null || !isUuid(eventId)) {
       return "invalid eventId";
     }
-    String eventType = textOrNull(event, "eventType");
+    String eventType = JsonFieldReaders.textOrNull(event, "eventType");
     int version = event.path("schemaVersion").asInt(1);
     if (eventType == null || !schemaValidator.schemaKeys().contains(eventType + ".v" + version)) {
       return "unknown eventType";
     }
-    String occurredAt = textOrNull(event, "occurredAt");
+    String occurredAt = JsonFieldReaders.textOrNull(event, "occurredAt");
     if (occurredAt == null || !isInstant(occurredAt)) {
       return "invalid occurredAt";
     }
@@ -153,11 +163,6 @@ public class ActivityController {
       return "data must be an object";
     }
     return null;
-  }
-
-  private static String textOrNull(JsonNode node, String field) {
-    JsonNode value = node.get(field);
-    return (value != null && value.isString()) ? value.asString() : null;
   }
 
   private static boolean isUuid(String value) {

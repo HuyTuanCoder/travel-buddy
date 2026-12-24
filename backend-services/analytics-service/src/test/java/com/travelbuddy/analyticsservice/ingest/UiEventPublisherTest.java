@@ -1,6 +1,7 @@
 package com.travelbuddy.analyticsservice.ingest;
 
-import com.travelbuddy.analyticsservice.config.KafkaConfig;
+import com.travelbuddy.analyticsservice.config.AnalyticsConstants;
+import com.travelbuddy.analyticsservice.config.AnalyticsProperties;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.header.Header;
 import org.junit.jupiter.api.Test;
@@ -31,7 +32,7 @@ class UiEventPublisherTest {
 
   @SuppressWarnings("unchecked")
   private final KafkaTemplate<String, String> kafkaTemplate = mock(KafkaTemplate.class);
-  private final UiEventPublisher publisher = new UiEventPublisher(kafkaTemplate);
+  private final UiEventPublisher publisher = new UiEventPublisher(kafkaTemplate, new AnalyticsProperties());
 
   @Test
   @SuppressWarnings("unchecked")
@@ -45,7 +46,7 @@ class UiEventPublisherTest {
     verify(kafkaTemplate).send(captor.capture());
 
     ProducerRecord<String, String> record = captor.getValue();
-    assertThat(record.topic()).isEqualTo(KafkaConfig.UI_EVENTS_TOPIC);
+    assertThat(record.topic()).isEqualTo(AnalyticsConstants.UI_EVENTS_TOPIC);
     assertThat(record.key()).isEqualTo("actor-1");
     assertThat(record.value()).isEqualTo("{\"ok\":true}");
     assertThat(headerValue(record, "correlationId")).isEqualTo("corr-42");

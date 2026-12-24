@@ -1,5 +1,6 @@
 package com.travelbuddy.analyticsservice.service;
 
+import com.travelbuddy.analyticsservice.consumer.JsonFieldReaders;
 import com.travelbuddy.analyticsservice.metrics.AnalyticsMetrics;
 import com.travelbuddy.analyticsservice.repository.AnalyticsRepository;
 import com.travelbuddy.analyticsservice.repository.AnalyticsRepository.TripLifecycleRow;
@@ -123,8 +124,8 @@ public class FactProjector {
         if (data.path("hasDates").asBoolean(false)) {
           datedAt = earliest(datedAt, at);
         }
-        collaborationMode = textOrDefault(data, "collaborationMode", collaborationMode);
-        destinationCountry = textOrDefault(data, "destinationCountry", destinationCountry);
+        collaborationMode = JsonFieldReaders.textOrDefault(data, "collaborationMode", collaborationMode);
+        destinationCountry = JsonFieldReaders.textOrDefault(data, "destinationCountry", destinationCountry);
       }
       case "TripDatesChanged" -> datedAt = earliest(datedAt, at);
       case "TripDeleted" -> deletedAt = at;
@@ -151,7 +152,7 @@ public class FactProjector {
         }
       }
       case "CollaborationModeChanged" ->
-          collaborationMode = textOrDefault(data, "mode", collaborationMode);
+          collaborationMode = JsonFieldReaders.textOrDefault(data, "mode", collaborationMode);
       default -> {
         // Other trip events (suggestions, expenses, days, moves) are retained in raw_server_events
         // and still advance last_seq cleanly.
@@ -181,10 +182,5 @@ public class FactProjector {
       return candidate;
     }
     return existing;
-  }
-
-  private static String textOrDefault(JsonNode data, String field, String fallback) {
-    JsonNode node = data.get(field);
-    return (node != null && node.isString()) ? node.asString() : fallback;
   }
 }

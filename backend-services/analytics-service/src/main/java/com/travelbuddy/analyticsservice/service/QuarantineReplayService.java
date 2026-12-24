@@ -1,16 +1,14 @@
 package com.travelbuddy.analyticsservice.service;
 
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.travelbuddy.analyticsservice.repository.AnalyticsRepository;
+import com.travelbuddy.analyticsservice.repository.AnalyticsRepository.QuarantineRow;
 import org.springframework.stereotype.Service;
-
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
-import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
-import java.util.UUID;
 
 /**
  * Replays un-replayed rows from {@code quarantine} after a schema or producer bug is fixed.
@@ -18,15 +16,15 @@ import java.util.UUID;
 @Service
 public class QuarantineReplayService {
 
-  private final JdbcTemplate jdbcTemplate;
+  private final AnalyticsRepository repository;
   private final EventIngestionService ingestionService;
   private final ObjectMapper objectMapper;
 
   public QuarantineReplayService(
-      JdbcTemplate jdbcTemplate,
+      AnalyticsRepository repository,
       EventIngestionService ingestionService,
       ObjectMapper objectMapper) {
-    this.jdbcTemplate = jdbcTemplate;
+    this.repository = repository;
     this.ingestionService = ingestionService;
     this.objectMapper = objectMapper;
   }
@@ -37,15 +35,7 @@ public class QuarantineReplayService {
    * or {@code DUPLICATE}.
    */
   public ReplayReport replayByReason(String reasonFilter) {
-    List<QuarantineRow> rows = jdbcTemplate.query(
-        "SELECT id, topic, received_at, CAST(payload AS varchar) AS payload_text "
-            + "FROM quarantine WHERE replayed_at IS NULL AND reason LIKE ? ORDER BY received_at ASC",
-        (rs, rowNum) -> new QuarantineRow(
-            rs.getObject("id", UUID.class),
-            rs.getString("topic"),
-            rs.getTimestamp("received_at").toInstant(),
-            rs.getString("payload_text")),
-        "%" + reasonFilter + "%");
+    List<QuarantineRow> rows = repository.findUnreplayedQuarantineByReason(reasonFilter);
 
     int accepted = 0;
     int duplicate = 0;
@@ -64,11 +54,11 @@ public class QuarantineReplayService {
       switch (outcome) {
         case ACCEPTED -> {
           accepted++;
-          markReplayed(row.id(), now);
+          repository.markQuarantineReplayed(row.id(), now);
         }
         case DUPLICATE -> {
           duplicate++;
-          markReplayed(row.id(), now);
+          repository.markQuarantineReplayed(row.id(), now);
         }
         case QUARANTINED -> stillInvalid++;
       }
@@ -85,16 +75,6 @@ public class QuarantineReplayService {
     } catch (JacksonException ex) {
       return text;
     }
-  }
-
-  private void markReplayed(UUID id, Instant replayedAt) {
-    jdbcTemplate.update(
-        "UPDATE quarantine SET replayed_at = ? WHERE id = ?",
-        Timestamp.from(replayedAt),
-        id);
-  }
-
-  private record QuarantineRow(UUID id, String topic, Instant receivedAt, String payloadText) {
   }
 
   /** Summary returned by {@code POST /admin/quarantine/replay}. */

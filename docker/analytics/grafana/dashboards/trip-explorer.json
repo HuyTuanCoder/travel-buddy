@@ -34,7 +34,7 @@
           },
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT occurred_at_adjusted, seq, source, event_type, actor_ref, data FROM raw_events WHERE trip_id::text = '$trip_id' ORDER BY occurred_at_adjusted ASC, seq ASC NULLS LAST;"
+          "rawSql": "SELECT occurred_at_adjusted, seq, source, event_type, actor_ref, data FROM raw_events WHERE trip_id::text = ${trip_id:sqlstring} ORDER BY occurred_at_adjusted ASC, seq ASC NULLS LAST;"
         }
       ],
       "options": {}

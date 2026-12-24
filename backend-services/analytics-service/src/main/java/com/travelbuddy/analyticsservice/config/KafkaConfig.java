@@ -9,6 +9,7 @@ import org.apache.kafka.common.serialization.StringSerializer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.dao.DataAccessResourceFailureException;
@@ -48,17 +49,12 @@ import java.util.Map;
  * </ul>
  */
 @Configuration
+@EnableConfigurationProperties(AnalyticsProperties.class)
 public class KafkaConfig {
 
-  public static final String TRIP_EVENTS_TOPIC = "trip.events";
-  public static final String EXPENSE_EVENTS_TOPIC = "expense.events";
-  public static final String ACCOUNT_EVENTS_TOPIC = "account.events";
-  public static final String UI_EVENTS_TOPIC = "ui.events";
-  public static final String DLT_TOPIC = "analytics.events-dlt";
-
   private static final Logger log = LoggerFactory.getLogger(KafkaConfig.class);
-  private static final int DEFAULT_PARTITIONS = 6;
-  private static final String RETENTION_30_DAYS_MS = "2592000000";
+
+  private final AnalyticsProperties properties;
 
   @Value("${spring.kafka.bootstrap-servers:localhost:9092}")
   private String bootstrapServers;
@@ -75,36 +71,40 @@ public class KafkaConfig {
   @Value("${analytics.kafka.enabled:false}")
   private boolean kafkaEnabled;
 
+  public KafkaConfig(AnalyticsProperties properties) {
+    this.properties = properties;
+  }
+
   @Bean
   public NewTopic tripEventsTopic() {
-    return domainTopic(TRIP_EVENTS_TOPIC);
+    return domainTopic(AnalyticsConstants.TRIP_EVENTS_TOPIC);
   }
 
   @Bean
   public NewTopic expenseEventsTopic() {
-    return domainTopic(EXPENSE_EVENTS_TOPIC);
+    return domainTopic(AnalyticsConstants.EXPENSE_EVENTS_TOPIC);
   }
 
   @Bean
   public NewTopic accountEventsTopic() {
-    return domainTopic(ACCOUNT_EVENTS_TOPIC);
+    return domainTopic(AnalyticsConstants.ACCOUNT_EVENTS_TOPIC);
   }
 
   @Bean
   public NewTopic uiEventsTopic() {
-    return domainTopic(UI_EVENTS_TOPIC);
+    return domainTopic(AnalyticsConstants.UI_EVENTS_TOPIC);
   }
 
   @Bean
   public NewTopic dltTopic() {
-    return domainTopic(DLT_TOPIC);
+    return domainTopic(AnalyticsConstants.DLT_TOPIC);
   }
 
   private NewTopic domainTopic(String name) {
     return TopicBuilder.name(name)
-        .partitions(DEFAULT_PARTITIONS)
+        .partitions(properties.getKafkaPartitions())
         .replicas(replicationFactor)
-        .config("retention.ms", RETENTION_30_DAYS_MS)
+        .config("retention.ms", properties.getKafkaRetentionMs())
         .build();
   }
 
@@ -117,9 +117,9 @@ public class KafkaConfig {
     // Durable, duplicate-safe producer settings matching messaging plan 3.3 / 3.4.
     props.put(ProducerConfig.ACKS_CONFIG, "all");
     props.put(ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG, true);
-    props.put(ProducerConfig.RETRIES_CONFIG, 3);
-    props.put(ProducerConfig.DELIVERY_TIMEOUT_MS_CONFIG, 15_000);
-    props.put(ProducerConfig.REQUEST_TIMEOUT_MS_CONFIG, 5_000);
+    props.put(ProducerConfig.RETRIES_CONFIG, properties.getProducerRetries());
+    props.put(ProducerConfig.DELIVERY_TIMEOUT_MS_CONFIG, properties.getDeliveryTimeoutMs());
+    props.put(ProducerConfig.REQUEST_TIMEOUT_MS_CONFIG, properties.getRequestTimeoutMs());
     return new DefaultKafkaProducerFactory<>(props);
   }
 
@@ -157,11 +157,14 @@ public class KafkaConfig {
           log.error(
               "Routing poison event to DLT topic={} partition={} offset={} key={} error={}",
               record.topic(), record.partition(), record.offset(), record.key(), ex.getMessage());
-          return new TopicPartition(DLT_TOPIC, record.partition() % DEFAULT_PARTITIONS);
+          return new TopicPartition(
+              AnalyticsConstants.DLT_TOPIC,
+              record.partition() % properties.getKafkaPartitions());
         });
 
-    ExponentialBackOff poisonBackOff = new ExponentialBackOff(500L, 2.0);
-    poisonBackOff.setMaxAttempts(3);
+    ExponentialBackOff poisonBackOff = new ExponentialBackOff(
+        properties.getPoisonBackOffInitialMs(), properties.getPoisonBackOffMultiplier());
+    poisonBackOff.setMaxAttempts(properties.getPoisonMaxAttempts());
 
     DefaultErrorHandler handler = new DefaultErrorHandler(recoverer, poisonBackOff);
     // Outage vs poison: when Postgres/TimescaleDB is down, retry in place with capped backoff
@@ -183,7 +186,7 @@ public class KafkaConfig {
     ContainerProperties props = factory.getContainerProperties();
     // Ack strictly after the transactional DB write finishes inside AnalyticsKafkaListener.
     props.setAckMode(ContainerProperties.AckMode.MANUAL_IMMEDIATE);
-    props.setShutdownTimeout(30_000L);
+    props.setShutdownTimeout(properties.getListenerShutdownTimeoutMs());
     return factory;
   }
 
@@ -200,9 +203,10 @@ public class KafkaConfig {
     return false;
   }
 
-  private static BackOff outageBackOff() {
-    ExponentialBackOff backOff = new ExponentialBackOff(1_000L, 2.0);
-    backOff.setMaxInterval(30_000L);
+  private BackOff outageBackOff() {
+    ExponentialBackOff backOff = new ExponentialBackOff(
+        properties.getOutageBackOffInitialMs(), properties.getOutageBackOffMultiplier());
+    backOff.setMaxInterval(properties.getOutageMaxIntervalMs());
     return backOff;
   }
 }

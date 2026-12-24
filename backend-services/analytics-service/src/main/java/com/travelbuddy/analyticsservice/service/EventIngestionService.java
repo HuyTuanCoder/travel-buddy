@@ -1,5 +1,7 @@
 package com.travelbuddy.analyticsservice.service;
 
+import com.travelbuddy.analyticsservice.config.AnalyticsConstants;
+import com.travelbuddy.analyticsservice.consumer.JsonFieldReaders;
 import com.travelbuddy.analyticsservice.consumer.SchemaValidator;
 import com.travelbuddy.analyticsservice.consumer.ValidationResult;
 import com.travelbuddy.analyticsservice.metrics.AnalyticsMetrics;
@@ -83,14 +85,16 @@ public class EventIngestionService {
   public IngestionOutcome ingest(JsonNode envelope, EventMetadata metadata) {
     long startNanos = System.nanoTime();
     Instant receivedAt = metadata.receivedAt() != null ? metadata.receivedAt() : Instant.now();
-    String eventType = textOrNull(envelope, "eventType");
-    String eventIdText = textOrNull(envelope, "eventId");
+    String eventType = JsonFieldReaders.textOrNull(envelope, "eventType");
+    String eventIdText = JsonFieldReaders.textOrNull(envelope, "eventId");
     String correlationId = metadata.correlationId() != null
         ? metadata.correlationId()
-        : textOrNull(envelope, "correlationId");
+        : JsonFieldReaders.textOrNull(envelope, AnalyticsConstants.CORRELATION_ID_KEY);
 
+    // Save any caller-scoped MDC value so nested calls never erase an outer HTTP request's ID.
+    String previousCorrelationId = MDC.get(AnalyticsConstants.CORRELATION_ID_KEY);
     if (correlationId != null) {
-      MDC.put("correlationId", correlationId);
+      MDC.put(AnalyticsConstants.CORRELATION_ID_KEY, correlationId);
     }
     try {
       ValidationResult validation = schemaValidator.validate(envelope, true);
@@ -105,7 +109,10 @@ public class EventIngestionService {
             safePayload,
             receivedAt);
         metrics.recordQuarantined("schema_invalid");
-        metrics.recordIngested(IngestionOutcome.QUARANTINED.name(), textOrNull(envelope, "source"), null);
+        metrics.recordIngested(
+            IngestionOutcome.QUARANTINED.name(),
+            JsonFieldReaders.textOrNull(envelope, "source"),
+            null);
         logOutcome(eventIdText, eventType, metadata, IngestionOutcome.QUARANTINED, startNanos);
         return IngestionOutcome.QUARANTINED;
       }
@@ -114,14 +121,14 @@ public class EventIngestionService {
       String source = envelope.path("source").asString();
       int schemaVersion = envelope.path("schemaVersion").asInt();
       Instant occurredAt = Instant.parse(envelope.path("occurredAt").asString());
-      Instant sentAt = instantOrNull(envelope, "sentAt");
+      Instant sentAt = JsonFieldReaders.instantOrNull(envelope, "sentAt");
       Instant occurredAtAdjusted = ClockAdjuster.adjust(source, occurredAt, sentAt, receivedAt);
-      UUID actorRef = actorRefService.resolve(uuidOrNull(envelope, "actorId"));
-      UUID tripId = uuidOrNull(envelope, "tripId");
+      UUID actorRef = actorRefService.resolve(JsonFieldReaders.uuidOrNull(envelope, "actorId"));
+      UUID tripId = JsonFieldReaders.uuidOrNull(envelope, "tripId");
       Long seq = envelope.hasNonNull("seq") ? envelope.get("seq").asLong() : null;
-      String producer = textOrNull(envelope, "producer");
-      UUID sessionId = uuidOrNull(envelope, "sessionId");
-      String appVersion = textOrNull(envelope, "appVersion");
+      String producer = JsonFieldReaders.textOrNull(envelope, "producer");
+      UUID sessionId = JsonFieldReaders.uuidOrNull(envelope, "sessionId");
+      String appVersion = JsonFieldReaders.textOrNull(envelope, "appVersion");
       String projectedJson = objectMapper.writeValueAsString(validation.projectedData());
 
       // Only run FactProjector when the raw insert actually created a row (inserted == 1).
@@ -161,8 +168,10 @@ public class EventIngestionService {
       logOutcome(eventId.toString(), eventType, metadata, IngestionOutcome.ACCEPTED, startNanos);
       return IngestionOutcome.ACCEPTED;
     } finally {
-      if (correlationId != null) {
-        MDC.remove("correlationId");
+      if (previousCorrelationId == null) {
+        MDC.remove(AnalyticsConstants.CORRELATION_ID_KEY);
+      } else {
+        MDC.put(AnalyticsConstants.CORRELATION_ID_KEY, previousCorrelationId);
       }
     }
   }
@@ -186,20 +195,5 @@ public class EventIngestionService {
         metadata.traceparent(),
         outcome,
         durationMs);
-  }
-
-  private static String textOrNull(JsonNode node, String field) {
-    JsonNode value = node == null ? null : node.get(field);
-    return (value != null && value.isString()) ? value.asString() : null;
-  }
-
-  private static UUID uuidOrNull(JsonNode node, String field) {
-    String text = textOrNull(node, field);
-    return text == null ? null : UUID.fromString(text);
-  }
-
-  private static Instant instantOrNull(JsonNode node, String field) {
-    String text = textOrNull(node, field);
-    return text == null ? null : Instant.parse(text);
   }
 }

@@ -1,5 +1,6 @@
 package com.travelbuddy.analyticsservice.repository;
 
+import com.travelbuddy.analyticsservice.config.AnalyticsConstants;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceUtils;
@@ -11,6 +12,9 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -86,7 +90,7 @@ public class AnalyticsRepository {
       UUID sessionId,
       String appVersion,
       String projectedJson) {
-    String table = "browser".equals(source) ? "raw_browser_events" : "raw_server_events";
+    String table = AnalyticsConstants.SOURCE_BROWSER.equals(source) ? "raw_browser_events" : "raw_server_events";
     String baseSql = "INSERT INTO " + table + " ("
         + "event_id, occurred_at, occurred_at_adjusted, received_at, event_type, schema_version, "
         + "actor_ref, trip_id, seq, correlation_id, producer, session_id, app_version, data"
@@ -242,6 +246,102 @@ public class AnalyticsRepository {
     }
   }
 
+  /** Clears derived fact tables prior to a full Kappa rebuild from raw events. */
+  public void clearDerivedFacts() {
+    jdbcTemplate.update("DELETE FROM trip_lifecycle");
+    jdbcTemplate.update("DELETE FROM user_day_activity");
+  }
+
+  /**
+   * Loads one page of raw server and browser events ordered by {@code (occurred_at, event_id)}.
+   * Keyset pagination avoids duplicates and skips when multiple events share {@code occurred_at}.
+   */
+  public List<RawReplayRow> findRawEventsPage(Instant afterOccurredAt, UUID afterEventId, int limit) {
+    String sql;
+    Object[] args;
+    if (afterOccurredAt == null || afterEventId == null) {
+      sql = """
+          SELECT event_id, event_type, trip_id, actor_ref, seq, occurred_at, occurred_at_adjusted, session_id, CAST(data AS varchar) AS data_text
+          FROM (
+            SELECT event_id, event_type, trip_id, actor_ref, seq, occurred_at, occurred_at_adjusted, session_id, data
+            FROM raw_server_events
+            UNION ALL
+            SELECT event_id, event_type, trip_id, actor_ref, seq, occurred_at, occurred_at_adjusted, session_id, data
+            FROM raw_browser_events
+          ) all_events
+          ORDER BY occurred_at ASC, event_id ASC
+          LIMIT ?
+          """;
+      args = new Object[] {limit};
+    } else {
+      Timestamp cursorTs = Timestamp.from(afterOccurredAt);
+      sql = """
+          SELECT event_id, event_type, trip_id, actor_ref, seq, occurred_at, occurred_at_adjusted, session_id, CAST(data AS varchar) AS data_text
+          FROM (
+            SELECT event_id, event_type, trip_id, actor_ref, seq, occurred_at, occurred_at_adjusted, session_id, data
+            FROM raw_server_events
+            UNION ALL
+            SELECT event_id, event_type, trip_id, actor_ref, seq, occurred_at, occurred_at_adjusted, session_id, data
+            FROM raw_browser_events
+          ) all_events
+          WHERE occurred_at > ? OR (occurred_at = ? AND event_id > ?)
+          ORDER BY occurred_at ASC, event_id ASC
+          LIMIT ?
+          """;
+      args = new Object[] {cursorTs, cursorTs, afterEventId, limit};
+    }
+    return jdbcTemplate.query(sql, (rs, rowNum) -> new RawReplayRow(
+        rs.getObject("event_id", UUID.class),
+        rs.getString("event_type"),
+        rs.getObject("trip_id", UUID.class),
+        rs.getObject("actor_ref", UUID.class),
+        rs.getObject("seq") == null ? null : rs.getLong("seq"),
+        rs.getTimestamp("occurred_at").toInstant(),
+        rs.getTimestamp("occurred_at_adjusted").toInstant(),
+        rs.getObject("session_id", UUID.class),
+        rs.getString("data_text")), args);
+  }
+
+  /** Returns total raw event counts grouped by {@code event_type} across server and browser tables. */
+  public Map<String, Long> eventCountsByType() {
+    String sql = """
+        SELECT event_type, count(*) AS cnt
+        FROM (
+          SELECT event_type FROM raw_server_events
+          UNION ALL
+          SELECT event_type FROM raw_browser_events
+        ) all_events
+        GROUP BY event_type
+        ORDER BY event_type ASC
+        """;
+    Map<String, Long> counts = new LinkedHashMap<>();
+    jdbcTemplate.query(sql, rs -> {
+      counts.put(rs.getString("event_type"), rs.getLong("cnt"));
+    });
+    return counts;
+  }
+
+  /** Fetches un-replayed quarantine rows whose {@code reason} contains {@code reasonFilter}. */
+  public List<QuarantineRow> findUnreplayedQuarantineByReason(String reasonFilter) {
+    return jdbcTemplate.query(
+        "SELECT id, topic, received_at, CAST(payload AS varchar) AS payload_text "
+            + "FROM quarantine WHERE replayed_at IS NULL AND reason LIKE ? ORDER BY received_at ASC",
+        (rs, rowNum) -> new QuarantineRow(
+            rs.getObject("id", UUID.class),
+            rs.getString("topic"),
+            rs.getTimestamp("received_at").toInstant(),
+            rs.getString("payload_text")),
+        "%" + reasonFilter + "%");
+  }
+
+  /** Marks a quarantine row as successfully replayed. */
+  public void markQuarantineReplayed(UUID id, Instant replayedAt) {
+    jdbcTemplate.update(
+        "UPDATE quarantine SET replayed_at = ? WHERE id = ?",
+        Timestamp.from(replayedAt),
+        id);
+  }
+
   private static boolean detectPostgresOnConflict(DataSource dataSource) {
     if (dataSource == null) {
       return true;
@@ -282,5 +382,26 @@ public class AnalyticsRepository {
       int memberCount,
       String collaborationMode,
       String destinationCountry) {
+  }
+
+  /** Immutable snapshot of a raw event loaded during paged Kappa rebuilds. */
+  public record RawReplayRow(
+      UUID eventId,
+      String eventType,
+      UUID tripId,
+      UUID actorRef,
+      Long seq,
+      Instant occurredAt,
+      Instant occurredAtAdjusted,
+      UUID sessionId,
+      String dataJson) {
+  }
+
+  /** Immutable snapshot of an un-replayed row in {@code quarantine}. */
+  public record QuarantineRow(
+      UUID id,
+      String topic,
+      Instant receivedAt,
+      String payloadText) {
   }
 }

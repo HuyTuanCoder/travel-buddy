@@ -1,5 +1,7 @@
 package com.travelbuddy.analyticsservice.service;
 
+import com.travelbuddy.analyticsservice.config.AnalyticsConstants;
+
 import java.time.Duration;
 import java.time.Instant;
 
@@ -27,7 +29,7 @@ public final class ClockAdjuster {
    * @return adjusted reporting timestamp
    */
   public static Instant adjust(String source, Instant occurredAt, Instant sentAt, Instant receivedAt) {
-    if (!"browser".equals(source) || sentAt == null || receivedAt == null) {
+    if (!AnalyticsConstants.SOURCE_BROWSER.equals(source) || sentAt == null || receivedAt == null) {
       return occurredAt;
     }
     Duration skew = Duration.between(sentAt, receivedAt);

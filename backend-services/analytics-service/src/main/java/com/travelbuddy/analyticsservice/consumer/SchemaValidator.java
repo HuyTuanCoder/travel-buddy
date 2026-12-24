@@ -5,6 +5,7 @@ import com.networknt.schema.Schema;
 import com.networknt.schema.SchemaRegistry;
 import com.networknt.schema.SchemaRegistryConfig;
 import com.networknt.schema.SpecificationVersion;
+import com.travelbuddy.analyticsservice.config.AnalyticsConstants;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.stereotype.Component;
@@ -113,7 +114,7 @@ public class SchemaValidator {
     }
 
     JsonNode rawData = envelope.get("data");
-    JsonNode candidateData = (projectServerFields && "server".equals(source))
+    JsonNode candidateData = (projectServerFields && AnalyticsConstants.SOURCE_SERVER.equals(source))
         ? PayloadProjector.allowList(rawData, registered.allowedKeys())
         : rawData;
 

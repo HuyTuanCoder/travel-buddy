@@ -1,9 +1,11 @@
 package com.travelbuddy.analyticsservice.service;
 
+import com.travelbuddy.analyticsservice.config.AnalyticsConstants;
 import com.travelbuddy.analyticsservice.repository.AnalyticsRepository;
 import com.travelbuddy.analyticsservice.repository.AnalyticsRepository.TripLifecycleRow;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -177,6 +179,20 @@ class EventIngestionServiceIntegrationTest {
     assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM quarantine", Integer.class)).isEqualTo(2);
     assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM raw_server_events", Integer.class)).isEqualTo(1);
     assertThat(jdbcTemplate.queryForObject("SELECT event_count FROM user_day_activity", Integer.class)).isEqualTo(1);
+  }
+
+  @Test
+  void restoresOuterMdcCorrelationIdAfterIngestion() {
+    MDC.put(AnalyticsConstants.CORRELATION_ID_KEY, "outer-http-corr");
+    try {
+      EventMetadata meta = new EventMetadata("account.events", 0, 1L, ALICE.toString(), "inner-kafka-corr", null, T0);
+      assertThat(ingestionService.ingestJson(event(
+          "80000000-0000-4000-8000-000000000009", "UserRegistered", ALICE, null, null, T0, "{}"), meta))
+          .isEqualTo(IngestionOutcome.ACCEPTED);
+      assertThat(MDC.get(AnalyticsConstants.CORRELATION_ID_KEY)).isEqualTo("outer-http-corr");
+    } finally {
+      MDC.remove(AnalyticsConstants.CORRELATION_ID_KEY);
+    }
   }
 
   private static String event(

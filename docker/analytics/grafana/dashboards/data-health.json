@@ -69,7 +69,7 @@
     },
     {
       "id": 3,
-      "title": "Daily event volume (last 30 days)",
+      "title": "Daily server event volume (last 30 days)",
       "type": "table",
       "datasource": {
         "type": "grafana-postgresql-datasource",
@@ -90,7 +90,7 @@
           },
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT occurred_at_adjusted::date AS day, source, count(*) AS events FROM raw_events WHERE occurred_at_adjusted >= now() - INTERVAL '30 days' GROUP BY 1, 2 ORDER BY 1 DESC, 2;"
+          "rawSql": "SELECT day, event_type, events FROM daily_event_counts WHERE day >= now() - INTERVAL '30 days' ORDER BY day DESC, event_type ASC;"
         }
       ],
       "options": {}

@@ -1,5 +1,6 @@
 package com.travelbuddy.analyticsservice.service;
 
+import com.travelbuddy.analyticsservice.config.AnalyticsProperties;
 import com.travelbuddy.analyticsservice.repository.AnalyticsRepository;
 import com.travelbuddy.analyticsservice.repository.AnalyticsRepository.TripLifecycleRow;
 import com.travelbuddy.analyticsservice.service.QuarantineReplayService.ReplayReport;
@@ -40,6 +41,12 @@ class RebuildAndReplayIntegrationTest {
 
   @Autowired
   private JdbcTemplate jdbcTemplate;
+
+  @Autowired
+  private FactProjector factProjector;
+
+  @Autowired
+  private tools.jackson.databind.ObjectMapper objectMapper;
 
   @BeforeEach
   void clearTables() {
@@ -91,5 +98,34 @@ class RebuildAndReplayIntegrationTest {
     assertThat(report.stillInvalid()).isEqualTo(1);
     assertThat(jdbcTemplate.queryForObject(
         "SELECT count(*) FROM quarantine WHERE replayed_at IS NOT NULL", Integer.class)).isEqualTo(1);
+  }
+
+  @Test
+  void rebuildPaginatesAcrossTiedOccurredAtTimestampsWithoutSkippingOrDuplicating() {
+    EventMetadata meta = EventMetadata.ofReceivedAt(T0);
+
+    // Three events share the exact same occurredAt to exercise (occurred_at, event_id) keyset paging.
+    ingestionService.ingestJson("""
+        {"eventId":"c0000000-0000-4000-8000-000000000001","eventType":"TripCreated","schemaVersion":1,"occurredAt":"2026-12-21T01:00:00Z","actorId":"%s","tripId":"%s","seq":1,"producer":"itinerary-service","source":"server","data":{"destinationCountry":"IT","hasDates":false,"collaborationMode":"OPEN"}}
+        """.formatted(ALICE, TRIP_ID), meta);
+    ingestionService.ingestJson("""
+        {"eventId":"c0000000-0000-4000-8000-000000000002","eventType":"StopAdded","schemaVersion":1,"occurredAt":"2026-12-21T01:00:00Z","actorId":"%s","tripId":"%s","seq":2,"producer":"itinerary-service","source":"server","data":{"stopType":"ATTRACTION","dayNumber":1,"origin":"MANUAL"}}
+        """.formatted(ALICE, TRIP_ID), meta);
+    ingestionService.ingestJson("""
+        {"eventId":"c0000000-0000-4000-8000-000000000003","eventType":"StopAdded","schemaVersion":1,"occurredAt":"2026-12-21T01:00:00Z","actorId":"%s","tripId":"%s","seq":3,"producer":"itinerary-service","source":"server","data":{"stopType":"RESTAURANT","dayNumber":1,"origin":"AI_DRAFT"}}
+        """.formatted(ALICE, TRIP_ID), meta);
+
+    AnalyticsProperties smallPage = new AnalyticsProperties();
+    smallPage.setRebuildPageSize(1);
+    RebuildService pagedRebuilder = new RebuildService(repository, factProjector, objectMapper, smallPage);
+
+    RebuildReport report = pagedRebuilder.rebuildFacts();
+
+    assertThat(report.eventsReplayed()).isEqualTo(3);
+    assertThat(report.countsMatch()).isTrue();
+    TripLifecycleRow rebuilt = repository.findTripLifecycle(TRIP_ID).orElseThrow();
+    assertThat(rebuilt.stopCount()).isEqualTo(2);
+    assertThat(rebuilt.aiStopCount()).isEqualTo(1);
+    assertThat(rebuilt.lastSeq()).isEqualTo(3L);
   }
 }

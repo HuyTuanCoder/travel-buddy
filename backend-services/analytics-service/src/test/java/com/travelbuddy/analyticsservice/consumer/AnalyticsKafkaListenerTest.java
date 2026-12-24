@@ -1,6 +1,6 @@
 package com.travelbuddy.analyticsservice.consumer;
 
-import com.travelbuddy.analyticsservice.config.KafkaConfig;
+import com.travelbuddy.analyticsservice.config.AnalyticsConstants;
 import com.travelbuddy.analyticsservice.repository.AnalyticsRepository;
 import com.travelbuddy.analyticsservice.repository.AnalyticsRepository.TripLifecycleRow;
 import org.apache.kafka.clients.producer.ProducerRecord;
@@ -33,11 +33,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 @EmbeddedKafka(
     partitions = 1,
     topics = {
-        KafkaConfig.TRIP_EVENTS_TOPIC,
-        KafkaConfig.EXPENSE_EVENTS_TOPIC,
-        KafkaConfig.ACCOUNT_EVENTS_TOPIC,
-        KafkaConfig.UI_EVENTS_TOPIC,
-        KafkaConfig.DLT_TOPIC
+        AnalyticsConstants.TRIP_EVENTS_TOPIC,
+        AnalyticsConstants.EXPENSE_EVENTS_TOPIC,
+        AnalyticsConstants.ACCOUNT_EVENTS_TOPIC,
+        AnalyticsConstants.UI_EVENTS_TOPIC,
+        AnalyticsConstants.DLT_TOPIC
     })
 @DirtiesContext
 class AnalyticsKafkaListenerTest {
@@ -82,7 +82,7 @@ class AnalyticsKafkaListenerTest {
         """.formatted(ALICE, TRIP_ID);
 
     // 1. Send malformed JSON first — must quarantine without blocking the partition.
-    kafkaTemplate.send(KafkaConfig.TRIP_EVENTS_TOPIC, TRIP_ID.toString(), "{broken").get();
+    kafkaTemplate.send(AnalyticsConstants.TRIP_EVENTS_TOPIC, TRIP_ID.toString(), "{broken").get();
 
     // 2. Send TripCreated twice with correlationId + traceparent headers.
     sendWithHeaders(tripCreated, "corr-kafka-1", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01");
@@ -104,7 +104,7 @@ class AnalyticsKafkaListenerTest {
 
   private void sendWithHeaders(String payload, String correlationId, String traceparent) throws Exception {
     ProducerRecord<String, String> record = new ProducerRecord<>(
-        KafkaConfig.TRIP_EVENTS_TOPIC, TRIP_ID.toString(), payload);
+        AnalyticsConstants.TRIP_EVENTS_TOPIC, TRIP_ID.toString(), payload);
     record.headers().add(new RecordHeader("correlationId", correlationId.getBytes(StandardCharsets.UTF_8)));
     record.headers().add(new RecordHeader("traceparent", traceparent.getBytes(StandardCharsets.UTF_8)));
     kafkaTemplate.send(record).get();
