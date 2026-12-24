@@ -8,6 +8,7 @@ import com.travelbuddy.itineraryservice.dto.CreateItineraryRequest;
 import com.travelbuddy.itineraryservice.dto.ItineraryDetailResponse;
 import com.travelbuddy.itineraryservice.dto.UpdateItineraryRequest;
 import com.travelbuddy.itineraryservice.exception.AccessDeniedException;
+import com.travelbuddy.itineraryservice.exception.InvalidRequestException;
 import com.travelbuddy.itineraryservice.grpc.LocationGrpcClient;
 import com.travelbuddy.itineraryservice.mapper.ItineraryMapper;
 import com.travelbuddy.itineraryservice.model.Itinerary;
@@ -207,7 +208,7 @@ class ItineraryServiceTest {
     when(accessGuard.findItinerary(tripA.getId())).thenReturn(tripA);
     when(dayRepository.findByItineraryIdOrderByDayNumberAsc(tripA.getId())).thenReturn(List.of(dayInA));
     when(dayRepository.save(any(ItineraryDay.class))).thenAnswer(inv -> inv.getArgument(0));
-    when(stopRepository.findByItineraryDayIdOrderByVisitOrderAsc(dayInA.getId())).thenReturn(List.of());
+    when(stopRepository.findByItineraryDayIdInOrderByVisitOrderAsc(List.of(dayInA.getId()))).thenReturn(List.of());
     when(stopRepository.findById(foreignStopId)).thenReturn(Optional.of(foreignStop));
 
     BatchUpdateStopRequest stopReq = new BatchUpdateStopRequest();
@@ -226,7 +227,7 @@ class ItineraryServiceTest {
     assertThrows(AccessDeniedException.class,
         () -> itineraryService.batchUpdateItinerary(tripA.getId(), request, "editor-A"));
     verify(accessGuard).verifyEditPermission(tripA.getId(), "editor-A");
-    verify(stopRepository, never()).save(any(TripStop.class));
+    verify(stopRepository, never()).saveAll(any());
   }
 
   @Test
@@ -255,9 +256,11 @@ class ItineraryServiceTest {
     when(dayRepository.findByItineraryIdOrderByDayNumberAsc(tripA.getId()))
         .thenReturn(List.of(keptDay, omittedDay), List.of(keptDay));
     when(dayRepository.save(any(ItineraryDay.class))).thenAnswer(inv -> inv.getArgument(0));
-    when(stopRepository.findByItineraryDayIdOrderByVisitOrderAsc(keptDay.getId()))
+    when(stopRepository.findByItineraryDayIdInOrderByVisitOrderAsc(List.of(keptDay.getId(), omittedDay.getId())))
         .thenReturn(List.of(keptStop, omittedStop));
-    when(stopRepository.save(any(TripStop.class))).thenAnswer(inv -> inv.getArgument(0));
+    when(stopRepository.findByItineraryDayIdInOrderByVisitOrderAsc(List.of(keptDay.getId())))
+        .thenReturn(List.of(keptStop));
+    when(stopRepository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
     when(locationGrpcClient.fetchPlaces(any())).thenReturn(Collections.emptyMap());
 
     BatchUpdateStopRequest s1 = new BatchUpdateStopRequest();
@@ -296,8 +299,8 @@ class ItineraryServiceTest {
     assertNotNull(result);
     verify(accessGuard).verifyEditPermission(tripA.getId(), "owner-1");
     verify(dayRepository).saveAndFlush(keptDay);
-    verify(dayRepository).delete(omittedDay);
-    verify(stopRepository).delete(omittedStop);
+    verify(dayRepository).deleteAll(List.of(omittedDay));
+    verify(stopRepository).deleteAll(List.of(omittedStop));
 
     ArgumentCaptor<ItineraryDay> savedDays = ArgumentCaptor.forClass(ItineraryDay.class);
     verify(dayRepository, times(2)).save(savedDays.capture());
@@ -305,9 +308,11 @@ class ItineraryServiceTest {
     assertEquals(tripA, savedDays.getAllValues().get(1).getItinerary());
     assertEquals(2, savedDays.getAllValues().get(1).getDayNumber());
 
-    ArgumentCaptor<TripStop> savedStops = ArgumentCaptor.forClass(TripStop.class);
-    verify(stopRepository, times(2)).save(savedStops.capture());
-    TripStop first = savedStops.getAllValues().get(0);
+    @SuppressWarnings("unchecked")
+    ArgumentCaptor<List<TripStop>> savedStops = ArgumentCaptor.forClass(List.class);
+    verify(stopRepository).saveAll(savedStops.capture());
+    assertEquals(2, savedStops.getValue().size());
+    TripStop first = savedStops.getValue().get(0);
     assertEquals(1, first.getVisitOrder());
     assertEquals("ChIJ-keep", first.getGooglePlaceId());
     assertEquals(StopType.ATTRACTION, first.getStopType());
@@ -315,7 +320,7 @@ class ItineraryServiceTest {
     assertEquals(LocalTime.of(8, 30), first.getArrivalTime());
     assertEquals(LocalTime.of(10, 0), first.getDepartureTime());
     assertEquals(new BigDecimal("18.50"), first.getEstimatedCost());
-    TripStop second = savedStops.getAllValues().get(1);
+    TripStop second = savedStops.getValue().get(1);
     assertEquals(2, second.getVisitOrder());
     assertEquals("ChIJ-new", second.getGooglePlaceId());
     assertEquals(StopType.LODGING, second.getStopType());
@@ -342,9 +347,9 @@ class ItineraryServiceTest {
     when(dayRepository.findByItineraryIdOrderByDayNumberAsc(tripA.getId()))
         .thenReturn(List.of(day1, day2));
     when(dayRepository.save(any(ItineraryDay.class))).thenAnswer(inv -> inv.getArgument(0));
-    when(stopRepository.findByItineraryDayIdOrderByVisitOrderAsc(day1.getId())).thenReturn(List.of());
-    when(stopRepository.findById(movedWithinA.getId())).thenReturn(Optional.of(movedWithinA));
-    when(stopRepository.save(any(TripStop.class))).thenAnswer(inv -> inv.getArgument(0));
+    when(stopRepository.findByItineraryDayIdInOrderByVisitOrderAsc(List.of(day1.getId(), day2.getId())))
+        .thenReturn(List.of(movedWithinA));
+    when(stopRepository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
     when(locationGrpcClient.fetchPlaces(any())).thenReturn(Collections.emptyMap());
 
     BatchUpdateStopRequest validMove = new BatchUpdateStopRequest();
@@ -362,12 +367,14 @@ class ItineraryServiceTest {
 
     itineraryService.batchUpdateItinerary(tripA.getId(), req, "owner-1");
     assertEquals(day1, movedWithinA.getItineraryDay());
+    // Same-trip moves hit the preloaded map instead of issuing an N+1 findById query.
+    verify(stopRepository, never()).findById(movedWithinA.getId());
 
     BatchUpdateStopRequest blankPlace = new BatchUpdateStopRequest();
     blankPlace.setId("new-1");
     blankPlace.setGooglePlaceId("  ");
     d1.setStops(List.of(blankPlace));
-    assertThrows(IllegalArgumentException.class,
+    assertThrows(InvalidRequestException.class,
         () -> itineraryService.batchUpdateItinerary(tripA.getId(), req, "owner-1"));
   }
 }

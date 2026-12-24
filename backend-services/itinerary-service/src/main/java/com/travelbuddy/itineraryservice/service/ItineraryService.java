@@ -18,8 +18,11 @@ import org.springframework.stereotype.Service;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -306,7 +309,8 @@ public class ItineraryService {
 
   @Transactional
   public ItineraryDetailResponse batchUpdateItinerary(UUID itineraryId, BatchUpdateItineraryRequest request, String userId) {
-    log.info("[batchUpdateItinerary] >>> Input: itineraryId={}, userId={}", itineraryId, userId);
+    log.info("[batchUpdateItinerary] >>> itineraryId={}, userId={}, dayCount={}",
+        itineraryId, userId, request.getDays().size());
 
     Itinerary itinerary = accessGuard.findItinerary(itineraryId);
     accessGuard.verifyEditPermission(itineraryId, userId);
@@ -314,134 +318,148 @@ public class ItineraryService {
     List<ItineraryDay> existingDays = dayRepository.findByItineraryIdOrderByDayNumberAsc(itineraryId);
     Map<UUID, ItineraryDay> dayMap = existingDays.stream()
         .collect(Collectors.toMap(ItineraryDay::getId, day -> day));
+    List<UUID> existingDayIds = existingDays.stream().map(ItineraryDay::getId).toList();
+    List<TripStop> existingStops = existingDayIds.isEmpty()
+        ? List.of()
+        : stopRepository.findByItineraryDayIdInOrderByVisitOrderAsc(existingDayIds);
+    Map<UUID, TripStop> existingStopMap = existingStops.stream()
+        .collect(Collectors.toMap(TripStop::getId, stop -> stop));
 
-    // 1. Gather all incoming day UUIDs
-    List<UUID> incomingDayIds = request.getDays().stream()
-        .map(req -> {
-            try { return UUID.fromString(req.getId()); }
-            catch (Exception e) { return null; }
-        })
-        .filter(id -> id != null)
-        .collect(Collectors.toList());
+    Set<UUID> incomingDayIds = new HashSet<>();
+    Set<UUID> incomingStopIds = new HashSet<>();
+    for (BatchUpdateDayRequest dayReq : request.getDays()) {
+      UUID dayId = parseUuidOrNull(dayReq.getId());
+      if (dayId != null) {
+        incomingDayIds.add(dayId);
+      }
+      for (BatchUpdateStopRequest stopReq : dayReq.getStops()) {
+        UUID stopId = parseUuidOrNull(stopReq.getId());
+        if (stopId != null) {
+          incomingStopIds.add(stopId);
+        }
+      }
+    }
 
-    // 2. Process incoming days (offset ALL existing days temporarily to avoid UNIQUE(itinerary_id, day_number)
-    // collisions; days missing from the payload are deleted last, after their stops have moved or gone)
-    Map<String, ItineraryDay> processedDays = new java.util.HashMap<>();
+    Map<String, ItineraryDay> processedDays = reconcileDays(itinerary, existingDays, dayMap, request.getDays());
+
+    // Delete omitted stops before saving/removing days so no orphaned stop blocks day deletion.
+    List<TripStop> stopsToDelete = existingStops.stream()
+        .filter(stop -> !incomingStopIds.contains(stop.getId()))
+        .toList();
+    if (!stopsToDelete.isEmpty()) {
+      stopRepository.deleteAll(stopsToDelete);
+    }
+
+    List<TripStop> stopsToSave = reconcileStops(itineraryId, request.getDays(), processedDays, existingStopMap);
+    if (!stopsToSave.isEmpty()) {
+      stopRepository.saveAll(stopsToSave);
+    }
+
+    List<ItineraryDay> daysToDelete = existingDays.stream()
+        .filter(day -> !incomingDayIds.contains(day.getId()))
+        .toList();
+    if (!daysToDelete.isEmpty()) {
+      dayRepository.deleteAll(daysToDelete);
+    }
+
+    log.info("[batchUpdateItinerary] <<< reconciled itineraryId={}, savedStops={}, deletedStops={}, deletedDays={}",
+        itineraryId, stopsToSave.size(), stopsToDelete.size(), daysToDelete.size());
+    return getItineraryDetail(itineraryId, userId);
+  }
+
+  private Map<String, ItineraryDay> reconcileDays(
+      Itinerary itinerary,
+      List<ItineraryDay> existingDays,
+      Map<UUID, ItineraryDay> dayMap,
+      List<BatchUpdateDayRequest> requestedDays) {
+    // Offset ALL existing days negatively first to avoid UNIQUE(itinerary_id, day_number) collisions.
     int tempOffset = -1;
     for (ItineraryDay existingDay : existingDays) {
       existingDay.setDayNumber(tempOffset--);
       dayRepository.saveAndFlush(existingDay);
     }
 
-    for (int i = 0; i < request.getDays().size(); i++) {
-        BatchUpdateDayRequest dayReq = request.getDays().get(i);
-        UUID dayId = null;
-        try { dayId = UUID.fromString(dayReq.getId()); }
-        catch (Exception e) { }
-        
-        ItineraryDay dayToSave;
-        if (dayId != null && dayMap.containsKey(dayId)) {
-            dayToSave = dayMap.get(dayId);
-        } else {
-            dayToSave = new ItineraryDay();
-            dayToSave.setItinerary(itinerary);
-        }
-        
-        // Use provided dayNumber, fallback to index + 1
-        int dayNumber = dayReq.getDayNumber() != null ? dayReq.getDayNumber() : (i + 1);
-        dayToSave.setDayNumber(dayNumber);
-        if (dayReq.getScheduledDate() != null) {
-            dayToSave.setScheduledDate(dayReq.getScheduledDate());
-        }
-        dayToSave = dayRepository.save(dayToSave);
-        processedDays.put(dayReq.getId(), dayToSave);
+    Map<String, ItineraryDay> processedDays = new HashMap<>();
+    for (int i = 0; i < requestedDays.size(); i++) {
+      BatchUpdateDayRequest dayReq = requestedDays.get(i);
+      UUID dayId = parseUuidOrNull(dayReq.getId());
+      ItineraryDay dayToSave = (dayId != null && dayMap.containsKey(dayId))
+          ? dayMap.get(dayId)
+          : new ItineraryDay();
+      dayToSave.setItinerary(itinerary);
+      // Use provided dayNumber, falling back to 1-based index.
+      dayToSave.setDayNumber(dayReq.getDayNumber() != null ? dayReq.getDayNumber() : (i + 1));
+      if (dayReq.getScheduledDate() != null) {
+        dayToSave.setScheduledDate(dayReq.getScheduledDate());
+      }
+      processedDays.put(dayReq.getId(), dayRepository.save(dayToSave));
     }
-    
-    // 4. Gather all valid incoming stop UUIDs across ALL days
-    List<UUID> incomingStopIds = new java.util.ArrayList<>();
-    for (BatchUpdateDayRequest dayReq : request.getDays()) {
-        for (BatchUpdateStopRequest stopReq : dayReq.getStops()) {
-            try { incomingStopIds.add(UUID.fromString(stopReq.getId())); }
-            catch (Exception e) { }
-        }
-    }
-    
-    // 5. Delete existing stops not in payload anywhere
-    // Fetch remaining days from DB just to be safe
-    List<ItineraryDay> remainingDays = dayRepository.findByItineraryIdOrderByDayNumberAsc(itineraryId);
-    for (ItineraryDay d : remainingDays) {
-        List<TripStop> dayStops = stopRepository.findByItineraryDayIdOrderByVisitOrderAsc(d.getId());
-        for (TripStop stop : dayStops) {
-            if (!incomingStopIds.contains(stop.getId())) {
-                stopRepository.delete(stop);
-            }
-        }
-    }
+    return processedDays;
+  }
 
-    // 6. Process incoming stops
-    for (BatchUpdateDayRequest dayReq : request.getDays()) {
-        ItineraryDay day = processedDays.get(dayReq.getId());
-        if (day == null) continue;
-        
-        // We load existing stops for this day in case we need to update them
-        List<TripStop> existingStops = stopRepository.findByItineraryDayIdOrderByVisitOrderAsc(day.getId());
-        Map<UUID, TripStop> existingStopMap = existingStops.stream()
-            .collect(Collectors.toMap(TripStop::getId, stop -> stop));
-            
-        // Standardize 1-based visitOrder matching TimelineService.addStop and reorderStops
-        int visitOrder = 1;
-        for (BatchUpdateStopRequest stopReq : dayReq.getStops()) {
-            UUID stopId = null;
-            try { stopId = UUID.fromString(stopReq.getId()); }
-            catch (Exception e) { }
-            
-            TripStop stopToSave;
-            if (stopId != null && existingStopMap.containsKey(stopId)) {
-                stopToSave = existingStopMap.get(stopId);
-            } else if (stopId != null) {
-                // Stop might have been moved from another day in THIS itinerary; verify ownership to prevent cross-trip IDOR
-                java.util.Optional<TripStop> foundOpt = stopRepository.findById(stopId);
-                if (foundOpt.isPresent()) {
-                    TripStop found = foundOpt.get();
-                    if (!found.getItineraryDay().getItinerary().getId().equals(itineraryId)) {
-                        throw new AccessDeniedException(
-                            "Stop " + stopId + " does not belong to itinerary " + itineraryId);
-                    }
-                    stopToSave = found;
-                } else {
-                    stopToSave = new TripStop();
-                }
-            } else {
-                stopToSave = new TripStop();
-            }
-            
-            stopToSave.setItineraryDay(day); // Re-parent if moved
-            
-            if (stopReq.getGooglePlaceId() == null || stopReq.getGooglePlaceId().isBlank()) {
-                throw new IllegalArgumentException("googlePlaceId is required for all stops");
-            }
-            stopToSave.setGooglePlaceId(stopReq.getGooglePlaceId());
-            stopToSave.setStopType(stopReq.getStopType());
-            stopToSave.setVisitOrder(visitOrder++);
-            stopToSave.setUserNotes(stopReq.getUserNotes());
-            stopToSave.setArrivalTime(stopReq.getArrivalTime());
-            stopToSave.setDepartureTime(stopReq.getDepartureTime());
-            stopToSave.setEstimatedCost(stopReq.getEstimatedCost());
-            
-            stopRepository.save(stopToSave);
+  private List<TripStop> reconcileStops(
+      UUID itineraryId,
+      List<BatchUpdateDayRequest> requestedDays,
+      Map<String, ItineraryDay> processedDays,
+      Map<UUID, TripStop> existingStopMap) {
+    List<TripStop> stopsToSave = new ArrayList<>();
+    for (BatchUpdateDayRequest dayReq : requestedDays) {
+      ItineraryDay day = processedDays.get(dayReq.getId());
+      if (day == null) {
+        continue;
+      }
+      // Standardize 1-based visitOrder matching TimelineService.addStop and reorderStops.
+      int visitOrder = 1;
+      for (BatchUpdateStopRequest stopReq : dayReq.getStops()) {
+        if (stopReq.getGooglePlaceId() == null || stopReq.getGooglePlaceId().isBlank()) {
+          throw new InvalidRequestException("googlePlaceId is required for all stops");
         }
+        TripStop stopToSave = resolveStopForBatch(itineraryId, parseUuidOrNull(stopReq.getId()), existingStopMap);
+        stopToSave.setItineraryDay(day);
+        stopToSave.setGooglePlaceId(stopReq.getGooglePlaceId());
+        stopToSave.setStopType(stopReq.getStopType());
+        stopToSave.setVisitOrder(visitOrder++);
+        stopToSave.setUserNotes(stopReq.getUserNotes());
+        stopToSave.setArrivalTime(stopReq.getArrivalTime());
+        stopToSave.setDepartureTime(stopReq.getDepartureTime());
+        stopToSave.setEstimatedCost(stopReq.getEstimatedCost());
+        stopsToSave.add(stopToSave);
+      }
     }
+    return stopsToSave;
+  }
 
-    // 7. Delete existing days not in payload. Hibernate flushes updates before deletes, and deletes in the
-    // order requested, so no stop still points at these days by the time they are removed.
-    for (ItineraryDay existingDay : existingDays) {
-        if (!incomingDayIds.contains(existingDay.getId())) {
-            dayRepository.delete(existingDay);
-        }
+  private TripStop resolveStopForBatch(UUID itineraryId, UUID stopId, Map<UUID, TripStop> existingStopMap) {
+    if (stopId == null) {
+      return new TripStop();
     }
+    TripStop existing = existingStopMap.get(stopId);
+    if (existing != null) {
+      return existing;
+    }
+    // Check foreign ownership only when a supplied UUID was not preloaded for this itinerary (IDOR guard).
+    Optional<TripStop> foundOpt = stopRepository.findById(stopId);
+    if (foundOpt.isPresent()) {
+      TripStop found = foundOpt.get();
+      if (!found.getItineraryDay().getItinerary().getId().equals(itineraryId)) {
+        throw new AccessDeniedException(
+            "Stop " + stopId + " does not belong to itinerary " + itineraryId);
+      }
+      return found;
+    }
+    return new TripStop();
+  }
 
-    log.info("[batchUpdateItinerary] <<< Output: successfully reconciled itinerary {}", itineraryId);
-    return getItineraryDetail(itineraryId, userId);
+  /** Parses a UUID string or returns {@code null} for blank or client-generated temporary IDs. */
+  private static UUID parseUuidOrNull(String raw) {
+    if (raw == null || raw.isBlank()) {
+      return null;
+    }
+    try {
+      return UUID.fromString(raw);
+    } catch (IllegalArgumentException ex) {
+      return null;
+    }
   }
 
   // ==================== DELETE /itineraries/{id} ====================
