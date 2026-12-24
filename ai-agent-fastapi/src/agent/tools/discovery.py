@@ -1,16 +1,14 @@
-import os
+import googlemaps
+import grpc
 import requests
 import structlog
+from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.tools import tool
 from pydantic import BaseModel, Field
 
-import googlemaps
-from langchain_core.messages import SystemMessage, HumanMessage
-import grpc
-from src.generated import location_pb2
-from src.generated import location_pb2_grpc
-from src.core.config import settings, get_llm
+from src.core.config import get_llm, settings
 from src.core.error_handlers import tool_error_boundary
+from src.generated import location_pb2, location_pb2_grpc
 
 logger = structlog.get_logger(__name__)
 

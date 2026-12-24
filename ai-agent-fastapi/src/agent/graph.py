@@ -1,37 +1,44 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Optional
-
-from langgraph.graph import StateGraph, START, END
-from langgraph.prebuilt import ToolNode
-from langchain_core.messages import RemoveMessage
 import logging
+from typing import TYPE_CHECKING
+
+from langchain_core.messages import RemoveMessage
+from langgraph.graph import END, START, StateGraph
+from langgraph.prebuilt import ToolNode
 
 if TYPE_CHECKING:
     from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 
-from src.schemas.agent import AgentState
-from src.agent.nodes.llm_node import call_executor
-from src.agent.nodes.speaker import call_speaker
-from src.agent.nodes.validator import validate_tool_call
-from src.core.error_handlers import node_error_boundary
-from src.agent.nodes.rag_injector import inject_memories
-from src.agent.nodes.planner import plan_itinerary
+from langchain_core.runnables import RunnableConfig
+
 from src.agent.nodes.critic import evaluate_itinerary
+from src.agent.nodes.early_exit import early_exit_node
+from src.agent.nodes.llm_node import call_executor
+from src.agent.nodes.planner import plan_itinerary
+from src.agent.nodes.rag_injector import inject_memories
 from src.agent.nodes.reflection import reflection_node
 from src.agent.nodes.router import semantic_router
-from src.agent.nodes.early_exit import early_exit_node
-
-from src.agent.tools.discovery import search_web, read_webpage, find_and_register_place
-from src.agent.tools.memory import search_past_conversations
+from src.agent.nodes.speaker import call_speaker
+from src.agent.nodes.validator import validate_tool_call
+from src.agent.tools.discovery import find_and_register_place, read_webpage, search_web
 from src.agent.tools.draft import (
-    draft_add_stop, draft_remove_stop, draft_update_stop, draft_move_stop, 
-    draft_add_day, draft_remove_day, draft_restore_day, draft_restore_stop, draft_swap_days
+    draft_add_day,
+    draft_add_stop,
+    draft_move_stop,
+    draft_remove_day,
+    draft_remove_stop,
+    draft_restore_day,
+    draft_restore_stop,
+    draft_swap_days,
+    draft_update_stop,
 )
-from src.workers.memory_tasks import process_evicted_memory
-from src.core.telemetry import publish_thought
+from src.agent.tools.memory import search_past_conversations
+from src.core.error_handlers import node_error_boundary
 from src.core.session import stream_channel_for
-from langchain_core.runnables import RunnableConfig
+from src.core.telemetry import publish_thought
+from src.schemas.agent import AgentState
+from src.workers.memory_tasks import process_evicted_memory
 
 logger = logging.getLogger(__name__)
 
@@ -204,7 +211,7 @@ Return ONLY the updated paragraph.
         
     return {"messages": drop_commands, "running_summary": new_summary}
 
-def build_graph(checkpointer: Optional[AsyncPostgresSaver] = None):
+def build_graph(checkpointer: AsyncPostgresSaver | None = None):
     # initial graph with specific state (memory)
     builder = StateGraph(AgentState)
 

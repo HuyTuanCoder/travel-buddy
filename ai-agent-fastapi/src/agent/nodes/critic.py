@@ -1,15 +1,14 @@
-from pydantic import BaseModel, Field
-from langchain_core.messages import SystemMessage, RemoveMessage, ToolMessage, AIMessage
-import structlog
-import asyncio
-import os
 
-from src.schemas.agent import AgentState
-from src.core.config import get_llm
-from src.core.telemetry import publish_thought
-from src.core.session import stream_channel_for
+import structlog
+from langchain_core.messages import RemoveMessage
 from langchain_core.runnables import RunnableConfig
+from pydantic import BaseModel, Field
+
+from src.core.config import get_llm
 from src.core.error_handlers import node_error_boundary
+from src.core.session import stream_channel_for
+from src.core.telemetry import publish_thought
+from src.schemas.agent import AgentState
 
 logger = structlog.get_logger(__name__)
 
@@ -127,9 +126,8 @@ async def evaluate_itinerary(state: AgentState, config: RunnableConfig):
         # If the critic rejects, we delete the bad final AI message so it can try again
         # WITHOUT wiping the successful tools it used in previous loops.
         drop_commands = []
-        if messages and messages[-1].type == "ai":
-            if messages[-1].id:
-                drop_commands.append(RemoveMessage(id=messages[-1].id))
+        if messages and messages[-1].type == "ai" and messages[-1].id:
+            drop_commands.append(RemoveMessage(id=messages[-1].id))
         
         return {
             "critic_feedback": f"CRITIC REJECTION: {feedback}",

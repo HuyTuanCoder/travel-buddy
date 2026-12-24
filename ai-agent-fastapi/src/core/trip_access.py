@@ -50,8 +50,8 @@ async def _ask_itinerary_service(rpc_name: str, trip_id: str, user_id: str, deni
     except grpc.aio.AioRpcError as e:
         code = e.code()
         if code == grpc.StatusCode.PERMISSION_DENIED:
-            raise HTTPException(status_code=403, detail=denied_detail)
+            raise HTTPException(status_code=403, detail=denied_detail) from e
         if code == grpc.StatusCode.INVALID_ARGUMENT:
-            raise HTTPException(status_code=400, detail="Invalid trip_id format. Must be a valid UUID.")
+            raise HTTPException(status_code=400, detail="Invalid trip_id format. Must be a valid UUID.") from e
         logger.error("Trip authorization check failed", rpc=rpc_name, trip_id=trip_id, grpc_code=str(code), exc_info=True)
-        raise HTTPException(status_code=503, detail="Trip authorization service unavailable.")
+        raise HTTPException(status_code=503, detail="Trip authorization service unavailable.") from e

@@ -1,21 +1,16 @@
-import os
-import json
-import uuid
 import asyncio
-from sqlalchemy import text
-from src.core.database import AsyncSessionLocal
-from src.core.session import chat_run_config, chat_thread_id
+import uuid
+
 import structlog
-import redis.asyncio as redis
 from celery import shared_task
 
 from src.agent.graph import build_graph
-from src.core.database import DATABASE_URL
 from src.core.config import settings
-from src.core.telemetry import publish_thought, publish_token, publish_event, _get_redis
-from src.core.streamer import AgentStreamer
+from src.core.database import DATABASE_URL
 from src.core.error_handlers import celery_agent_boundary, close_out_interrupted_turn
-from src.exceptions.agent import LLMCoreError, GraphStateError
+from src.core.session import chat_run_config, chat_thread_id
+from src.core.streamer import AgentStreamer
+from src.core.telemetry import _get_redis, publish_event
 
 REDIS_URL = settings.REDIS_URL
 logger = structlog.get_logger(__name__)
@@ -107,10 +102,9 @@ async def _run_chat(trip_id: str, message: str, user_id: str, correlation_id: st
                         text_buffer += content
                     
             elif kind == "on_chat_model_end":
-                if node_name == "executor":
-                    if text_buffer.strip():
-                        await streamer.stream_thought(text_buffer.strip())
-                        text_buffer = ""
+                if node_name == "executor" and text_buffer.strip():
+                    await streamer.stream_thought(text_buffer.strip())
+                    text_buffer = ""
             elif kind == "on_tool_start":
                 await streamer.stream_tool_start(event['name'])
             elif kind == "on_tool_end":
@@ -123,10 +117,10 @@ async def _run_chat(trip_id: str, message: str, user_id: str, correlation_id: st
                         import json
                         try:
                             action_json = json.loads(content)
-                            print(f"DRAFT UPDATE SENT: {action_json}")
+                            log.debug("Draft update emitted", tool=event["name"], action=action_json)
                             await streamer.stream_draft_update(action_json)
-                        except Exception as e:
-                            print(f"JSON ERROR: {e}, content: {content}")
+                        except json.JSONDecodeError as err:
+                            log.warning("Draft tool returned invalid JSON", tool=event["name"], error=str(err))
 
                     await streamer.stream_tool_result(event['name'], content, status)
 

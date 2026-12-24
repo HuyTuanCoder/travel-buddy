@@ -1,13 +1,13 @@
-from langchain_core.tools import tool
-from langchain_core.runnables.config import RunnableConfig
-from pydantic import BaseModel, Field
-from typing import Optional
-import structlog
 import json
-from src.core.error_handlers import tool_error_boundary
 
-from src.memory.vector_db import search_memories
+import structlog
+from langchain_core.runnables.config import RunnableConfig
+from langchain_core.tools import tool
+from pydantic import BaseModel, Field
+
+from src.core.error_handlers import tool_error_boundary
 from src.memory.embeddings import embed_text
+from src.memory.vector_db import search_memories
 
 logger = structlog.get_logger(__name__)
 

@@ -1,8 +1,10 @@
-from pydantic import ValidationError
+
 from langchain_core.messages import ToolMessage
-from src.schemas.agent import AgentState
+from pydantic import ValidationError
+
 from src.core.error_handlers import node_error_boundary
-import json
+from src.schemas.agent import AgentState
+
 
 def _check_time_overlap(
     itinerary_draft: dict,

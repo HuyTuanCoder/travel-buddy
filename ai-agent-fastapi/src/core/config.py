@@ -1,7 +1,6 @@
-import os
-from pydantic_settings import BaseSettings, SettingsConfigDict
-from langchain_google_vertexai import ChatVertexAI
 import structlog
+from langchain_google_vertexai import ChatVertexAI
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 logger = structlog.get_logger(__name__)
 

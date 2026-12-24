@@ -1,22 +1,22 @@
-import json
 import asyncio
-import os
+import json
+import time
 import uuid
-from typing import Optional
+
+import redis.asyncio as redis
+import structlog
 from fastapi import APIRouter, Header, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
-import redis.asyncio as redis
 
-# We import the celery tasks from the modular workers directory
-from src.workers.itinerary_tasks import process_chat_message
-from src.workers.setup import celery_app
-from src.workers.publish import enqueue
-from src.exceptions.infrastructure import QueueUnavailableError
+from src.core.config import settings
 from src.core.session import chat_thread_id, stream_channel
 from src.core.trip_access import verify_ai_access, verify_trip_membership
+from src.exceptions.infrastructure import QueueUnavailableError
+from src.workers.itinerary_tasks import process_chat_message
+from src.workers.publish import enqueue
 
-REDIS_URL = os.getenv("REDIS_URL", "redis://redis:6379/0")
+logger = structlog.get_logger(__name__)
 
 router = APIRouter()
 
@@ -28,40 +28,37 @@ async def _enqueue_or_503(task, **kwargs) -> None:
     """Queues a job, or answers 503 with Retry-After when RabbitMQ did not confirm it holds the job."""
     try:
         await enqueue(task, **kwargs)
-    except QueueUnavailableError:
+    except QueueUnavailableError as err:
         raise HTTPException(
             status_code=503,
             detail="The AI assistant is temporarily unavailable. Please try again in a moment.",
             headers={"Retry-After": str(QUEUE_RETRY_AFTER_SECONDS)},
-        )
+        ) from err
 
 class ChatRequest(BaseModel):
     trip_id: str
     message: str
-    itinerary_draft: Optional[dict] = None
-
-class ApproveRequest(BaseModel):
-    trip_id: str
+    itinerary_draft: dict | None = None
 
 class FinalizeRequest(BaseModel):
     trip_id: str
 
-def _require_valid_user_id(x_user_id: Optional[str]) -> str:
+def _require_valid_user_id(x_user_id: str | None) -> str:
     """Validate X-User-Id as a non-empty UUID so Celery DB writes never fail with ValueError."""
     if not x_user_id or not x_user_id.strip():
         raise HTTPException(status_code=401, detail="Missing X-User-Id header.")
     try:
         uuid.UUID(x_user_id)
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid X-User-Id format. Must be a valid UUID.")
+    except ValueError as err:
+        raise HTTPException(status_code=400, detail="Invalid X-User-Id format. Must be a valid UUID.") from err
     return x_user_id
 
 
 @router.post("/chat", status_code=202)
 async def chat_endpoint(
     request: ChatRequest,
-    x_user_id: Optional[str] = Header(None),
-    x_correlation_id: Optional[str] = Header(None)
+    x_user_id: str | None = Header(None),
+    x_correlation_id: str | None = Header(None)
 ):
     """
     Offloads the chat request to RabbitMQ via Celery and returns once the broker confirmed it holds the job.
@@ -84,8 +81,8 @@ async def chat_endpoint(
 @router.post("/chat/finalize", status_code=202)
 async def finalize_endpoint(
     request: FinalizeRequest,
-    x_user_id: Optional[str] = Header(None),
-    x_correlation_id: Optional[str] = Header(None)
+    x_user_id: str | None = Header(None),
+    x_correlation_id: str | None = Header(None)
 ):
     """
     Called when the user navigates away from the trip view.
@@ -94,6 +91,7 @@ async def finalize_endpoint(
     user_id = _require_valid_user_id(x_user_id)
     await verify_ai_access(request.trip_id, user_id)
     from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+
     from src.core.database import DATABASE_URL
     from src.workers.memory_tasks import process_evicted_memory
     
@@ -112,22 +110,20 @@ async def finalize_endpoint(
     return {"status": "accepted", "message": "Finalize extraction queued."}
 
 @router.get("/chat/{trip_id}/history")
-async def chat_history(trip_id: str, x_user_id: Optional[str] = Header(None)):
+async def chat_history(trip_id: str, x_user_id: str | None = Header(None)):
     """
     Fetches the conversation history for a given trip from the permanent ChatHistory table.
     Only members of the trip may read it.
     """
+    from sqlalchemy import select
+
     from src.core.database import AsyncSessionLocal
     from src.schemas.database import ChatHistory
-    from sqlalchemy import select
-    import uuid
-    
-    from fastapi import HTTPException
-    
+
     try:
         trip_uuid = uuid.UUID(trip_id)
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid trip_id format. Must be a valid UUID.")
+    except ValueError as err:
+        raise HTTPException(status_code=400, detail="Invalid trip_id format. Must be a valid UUID.") from err
 
     user_id = _require_valid_user_id(x_user_id)
     await verify_trip_membership(trip_id, user_id)
@@ -167,7 +163,7 @@ SSE_TIMEOUT = 120
 SSE_HEARTBEAT_INTERVAL = 15
 
 @router.get("/chat/{trip_id}/stream")
-async def stream_chat(trip_id: str, request: Request, x_user_id: Optional[str] = Header(None)):
+async def stream_chat(trip_id: str, request: Request, x_user_id: str | None = Header(None)):
     """
     Server-Sent Events (SSE) endpoint to stream real-time updates from Redis Pub/Sub.
     Includes a server-side timeout and periodic heartbeat keepalives.
@@ -180,54 +176,52 @@ async def stream_chat(trip_id: str, request: Request, x_user_id: Optional[str] =
     channel = stream_channel(trip_id, user_id)
 
     async def event_generator():
-        redis_client = redis.from_url(REDIS_URL)
+        # Reuse the FastAPI lifespan Redis pool in production; fall back to a per-stream client in isolated tests.
+        shared_client = getattr(request.app.state, "redis", None)
+        owns_client = shared_client is None
+        redis_client = shared_client if shared_client is not None else redis.from_url(settings.REDIS_URL)
         pubsub = redis_client.pubsub()
         await pubsub.subscribe(channel)
-        
-        import time
-        last_heartbeat_time = time.monotonic()
-        
+
+        started_at = time.monotonic()
+        last_heartbeat_time = started_at
+
         try:
             while True:
-                # Disconnect check is sometimes buggy in Starlette, let's remove it for now to test
-                # if await request.is_disconnected():
-                #     break
-                
                 now = time.monotonic()
-                
-                # The heartbeat keepalive below will ensure the connection stays active.
-                
+
+                if now - started_at >= SSE_TIMEOUT:
+                    logger.warning("SSE stream timed out", channel=channel, timeout_seconds=SSE_TIMEOUT)
+                    yield 'data: {"type": "error", "message": "Stream timed out."}\n\n'
+                    break
+
                 # Heartbeat keepalive every SSE_HEARTBEAT_INTERVAL seconds
                 if now - last_heartbeat_time > SSE_HEARTBEAT_INTERVAL:
                     yield ": heartbeat\n\n"
                     last_heartbeat_time = now
-                
-                # Fetch message from redis
+
+                # Fetch message from Redis (single event-loop cooperative await)
                 message = await pubsub.get_message(ignore_subscribe_messages=True, timeout=1.0)
                 if message is not None:
-                    # Message is formatted as bytes, need to decode
                     data = message["data"].decode("utf-8")
-                    
+
                     try:
                         event_dict = json.loads(data)
                         if event_dict.get("type") == "done":
-                            # Stream the final done event and cleanly break the loop
                             yield f"data: {data}\n\n"
                             break
                     except json.JSONDecodeError:
                         pass
-                        
-                    # Format strictly as SSE: "data: {json}\n\n"
+
                     yield f"data: {data}\n\n"
-                    
-                await asyncio.sleep(0.1) # Small sleep to prevent CPU spin
-        except Exception as e:
-            import traceback
-            error_trace = traceback.format_exc()
-            print(f"FATAL SSE ERROR: {e}\n{error_trace}")
-            yield f"event: error\ndata: {str(e)}\n\n"
+
+                await asyncio.sleep(0.1)
+        except Exception as exc:
+            logger.error("Fatal SSE stream error", channel=channel, error=str(exc), exc_info=True)
+            yield f"event: error\ndata: {str(exc)}\n\n"
         finally:
             await pubsub.unsubscribe(channel)
-            await redis_client.close()
+            if owns_client:
+                await redis_client.close()
             
     return StreamingResponse(event_generator(), media_type="text/event-stream")

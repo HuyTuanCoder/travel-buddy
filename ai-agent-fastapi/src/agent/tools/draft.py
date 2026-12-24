@@ -1,7 +1,9 @@
 import json
 from typing import Literal
+
 from langchain_core.tools import tool
 from pydantic import BaseModel, Field
+
 from src.core.error_handlers import tool_error_boundary
 
 # 1. Pydantic Contracts

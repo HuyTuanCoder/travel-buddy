@@ -1,10 +1,10 @@
 import os
-from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
+
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import declarative_base
+from sqlalchemy.pool import NullPool
 
 from src.core.config import settings
-
-from sqlalchemy.pool import NullPool
 
 # get the database url from env
 DATABASE_URL = settings.DATABASE_URL

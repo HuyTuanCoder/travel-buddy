@@ -1,9 +1,9 @@
-import os
 from celery import Celery
 from celery.signals import worker_init
 from kombu import Exchange, Queue
-from src.core.telemetry import setup_telemetry
+
 from src.core.config import settings
+from src.core.telemetry import setup_telemetry
 
 setup_telemetry()
 

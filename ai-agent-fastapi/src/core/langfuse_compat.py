@@ -1,10 +1,11 @@
 import sys
 import types
 
+import langchain_core.agents
+
 # Import modern LangChain core paths
 import langchain_core.callbacks
 import langchain_core.callbacks.base
-import langchain_core.agents
 import langchain_core.documents
 
 # Create aliases so the Langfuse v2 SDK can find them under the old paths
@@ -19,6 +20,7 @@ sys.modules['langchain.schema.document'] = langchain_core.documents
 
 # Now it is safe to import the Langfuse v2 CallbackHandler
 from langfuse.callback import CallbackHandler as BaseCallbackHandler  # noqa: E402
+
 
 class CallbackHandler(BaseCallbackHandler):
     """

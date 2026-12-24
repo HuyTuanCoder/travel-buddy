@@ -1,10 +1,20 @@
-from qdrant_client import QdrantClient
-from qdrant_client.http.models import Distance, VectorParams, PointStruct, Filter, FieldCondition, MatchValue, Range
-import uuid
+import logging
 import os
 import time
-import logging
+import uuid
 from urllib.parse import urlparse
+
+from qdrant_client import QdrantClient
+from qdrant_client.http.models import (
+    Distance,
+    FieldCondition,
+    Filter,
+    MatchValue,
+    PointStruct,
+    Range,
+    VectorParams,
+)
+
 from src.schemas.memory import ExtractedFact
 
 logger = logging.getLogger(__name__)

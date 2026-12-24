@@ -1,19 +1,26 @@
-import structlog
-import os
-from langchain_core.messages import SystemMessage
-from src.schemas.agent import AgentState
-
-from src.agent.tools.discovery import search_web, read_webpage, find_and_register_place
-from src.agent.tools.memory import search_past_conversations
-from src.agent.tools.draft import (
-    draft_add_stop, draft_remove_stop, draft_update_stop, draft_move_stop, 
-    draft_add_day, draft_remove_day, draft_restore_day, draft_restore_stop, draft_swap_days
-)
-from src.core.config import get_llm
 import json
 import math
+
+import structlog
+from langchain_core.messages import SystemMessage
 from langchain_core.runnables import RunnableConfig
+
+from src.agent.tools.discovery import find_and_register_place, read_webpage, search_web
+from src.agent.tools.draft import (
+    draft_add_day,
+    draft_add_stop,
+    draft_move_stop,
+    draft_remove_day,
+    draft_remove_stop,
+    draft_restore_day,
+    draft_restore_stop,
+    draft_swap_days,
+    draft_update_stop,
+)
+from src.agent.tools.memory import search_past_conversations
+from src.core.config import get_llm
 from src.core.error_handlers import node_error_boundary
+from src.schemas.agent import AgentState
 
 logger = structlog.get_logger(__name__)
 
@@ -76,7 +83,7 @@ async def call_executor(state: AgentState, config: RunnableConfig):
         ]:
             content_str = str(tool_msg.content)
             # If the tool failed validation or crashed, it returns a [System] string. Skip parsing.
-            if content_str.startswith("[System]") or content_str.startswith("Error:"):
+            if content_str.startswith(("[System]", "Error:")):
                 continue
                 
             action_data = json.loads(content_str)

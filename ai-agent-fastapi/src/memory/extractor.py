@@ -1,8 +1,8 @@
-import logging
-from src.schemas.memory import ExtractedFact, ExtractedFacts
 import json
+import logging
 
 from src.core.config import get_llm
+from src.schemas.memory import ExtractedFact, ExtractedFacts
 
 logger = logging.getLogger(__name__)
 

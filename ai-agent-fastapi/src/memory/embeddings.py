@@ -1,6 +1,6 @@
-from sentence_transformers import SentenceTransformer
-import os
 import logging
+
+from sentence_transformers import SentenceTransformer
 
 logger = logging.getLogger(__name__)
 

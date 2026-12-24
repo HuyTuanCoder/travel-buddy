@@ -1,9 +1,11 @@
-from celery import shared_task
-import logging
 import asyncio
-from src.memory.extractor import extract_from_messages
-from src.memory.vector_db import upsert_fact, get_all_facts
+import logging
+
+from celery import shared_task
+
 from src.memory.embeddings import embed_text
+from src.memory.extractor import extract_from_messages
+from src.memory.vector_db import get_all_facts, upsert_fact
 
 logger = logging.getLogger(__name__)
 

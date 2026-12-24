@@ -176,6 +176,40 @@ def test_stream_chat_forwards_redis_chunks_until_done(monkeypatch: pytest.Monkey
     assert state["closed"] is True
 
 
+def test_stream_chat_times_out_and_cleans_up_pubsub(monkeypatch: pytest.MonkeyPatch):
+    state = {"unsubscribed": False, "closed": False}
+
+    class _IdlePubSub:
+        async def subscribe(self, _channel: str):
+            return None
+
+        async def get_message(self, **_kwargs):
+            return None
+
+        async def unsubscribe(self, _channel: str):
+            state["unsubscribed"] = True
+
+    class _IdleRedis:
+        def pubsub(self):
+            return _IdlePubSub()
+
+        async def close(self):
+            state["closed"] = True
+
+    # Set timeout to 0 instead of monkeypatching global time.monotonic (which asyncio/anyio rely on).
+    monkeypatch.setattr(chat_routes, "SSE_TIMEOUT", 0)
+    monkeypatch.setattr(chat_routes.redis, "from_url", lambda _url: _IdleRedis())
+    _allow_all_trip_access(monkeypatch)
+
+    client = _build_test_client()
+    res = client.get("/ai/chat/trip-timeout/stream", headers={"X-User-Id": str(uuid.uuid4())})
+
+    assert res.status_code == 200
+    assert "Stream timed out." in res.text
+    assert state["unsubscribed"] is True
+    assert state["closed"] is True
+
+
 async def test_tool_and_node_error_boundaries():
     @tool_error_boundary
     def sync_ok(x: int) -> int:

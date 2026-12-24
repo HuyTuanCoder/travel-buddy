@@ -1,6 +1,8 @@
 import json
+
 import structlog
-from src.core.telemetry import publish_thought, publish_token, publish_event
+
+from src.core.telemetry import publish_event, publish_thought, publish_token
 
 logger = structlog.get_logger(__name__)
 

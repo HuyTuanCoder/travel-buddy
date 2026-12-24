@@ -48,8 +48,7 @@ ruff = ">=0.8.0"
 exclude = ["src/generated"]
 
 [tool.ruff.lint]
-# Block only on fatal syntax and undefined-name errors until repo-wide style cleanup is scheduled
-select = ["E9", "F63", "F7", "F82"]
+select = ["E9", "F", "I", "UP", "B", "SIM", "PIE"]
 
 [tool.coverage.run]
 # Generated gRPC stubs: written by protoc, not by us

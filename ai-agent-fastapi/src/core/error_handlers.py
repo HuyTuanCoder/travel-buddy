@@ -1,21 +1,43 @@
+import asyncio
 import functools
 import json
 import uuid
-import structlog
+from collections.abc import Callable
+
+import grpc
 import pydantic
 import requests
-import grpc
-from typing import Callable, Any
-
+import structlog
 from sqlalchemy import text
+
 from src.core.database import AsyncSessionLocal
 from src.core.session import chat_run_config, chat_thread_id, stream_channel
-from src.exceptions.base import TravelBuddyError
-from src.exceptions.tools import ToolExecutionError, ToolAPIError, ToolValidationError
-from src.exceptions.agent import AgentSystemError, LLMCoreError, GraphStateError
 from src.core.streamer import AgentStreamer
+from src.exceptions.agent import GraphStateError, LLMCoreError
 
 logger = structlog.get_logger(__name__)
+
+_TOOL_API_ERRORS = (requests.RequestException, TimeoutError, ConnectionError, grpc.RpcError)
+
+
+def _format_tool_error(func_name: str, exc: Exception) -> str:
+    """Maps a caught tool exception to an agent-readable message and emits structured logs."""
+    if isinstance(exc, pydantic.ValidationError):
+        logger.warning(f"Tool Validation Error in {func_name}", exc_info=True)
+        return f"[System] Validation Error in {func_name}: {str(exc)}. Correct your JSON arguments and try again."
+    if isinstance(exc, _TOOL_API_ERRORS):
+        logger.error(f"Tool API Error in {func_name}", exc_info=True)
+        return (
+            f"[System] Fatal API Error in {func_name}. The external service is currently unreachable. "
+            "Do NOT attempt to call this tool again. Synthesize a response with the information you have, or apologize."
+        )
+    logger.error(f"Unknown Tool Failure in {func_name}", exc_info=True)
+    return f"Error executing {func_name}: {str(exc)}"
+
+
+def _is_async(func: Callable) -> bool:
+    return getattr(func, "is_coroutine_function", False) or asyncio.iscoroutinefunction(func)
+
 
 def tool_error_boundary(func: Callable) -> Callable:
     """
@@ -26,35 +48,18 @@ def tool_error_boundary(func: Callable) -> Callable:
     def wrapper(*args, **kwargs):
         try:
             return func(*args, **kwargs)
-        except pydantic.ValidationError as e:
-            # The LLM hallucinated bad arguments. This is a normal validation error.
-            logger.warning(f"Tool Validation Error in {func.__name__}", exc_info=True)
-            return f"[System] Validation Error in {func.__name__}: {str(e)}. Correct your JSON arguments and try again."
-        except (requests.RequestException, TimeoutError, ConnectionError, grpc.RpcError):
-            # The external dependency is down.
-            logger.error(f"Tool API Error in {func.__name__}", exc_info=True)
-            return f"[System] Fatal API Error in {func.__name__}. The external service is currently unreachable. Do NOT attempt to call this tool again. Synthesize a response with the information you have, or apologize."
-        except Exception as e:
-            # Unknown failure
-            logger.error(f"Unknown Tool Failure in {func.__name__}", exc_info=True)
-            return f"Error executing {func.__name__}: {str(e)}"
-    
+        except Exception as exc:
+            return _format_tool_error(func.__name__, exc)
+
     # Langchain @tool requires async boundaries for async tools
     @functools.wraps(func)
     async def awrapper(*args, **kwargs):
         try:
             return await func(*args, **kwargs)
-        except pydantic.ValidationError as e:
-            logger.warning(f"Tool Validation Error in {func.__name__}", exc_info=True)
-            return f"[System] Validation Error in {func.__name__}: {str(e)}. Correct your JSON arguments and try again."
-        except (requests.RequestException, TimeoutError, ConnectionError, grpc.RpcError):
-            logger.error(f"Tool API Error in {func.__name__}", exc_info=True)
-            return f"[System] Fatal API Error in {func.__name__}. The external service is currently unreachable. Do NOT attempt to call this tool again. Synthesize a response with the information you have, or apologize."
-        except Exception as e:
-            logger.error(f"Unknown Tool Failure in {func.__name__}", exc_info=True)
-            return f"Error executing {func.__name__}: {str(e)}"
+        except Exception as exc:
+            return _format_tool_error(func.__name__, exc)
 
-    return awrapper if getattr(func, "is_coroutine_function", False) or __import__('asyncio').iscoroutinefunction(func) else wrapper
+    return awrapper if _is_async(func) else wrapper
 
 
 def node_error_boundary(func: Callable) -> Callable:
@@ -66,22 +71,19 @@ def node_error_boundary(func: Callable) -> Callable:
     def sync_wrapper(*args, **kwargs):
         try:
             return func(*args, **kwargs)
-        except Exception as e:
+        except Exception as exc:
             logger.error(f"Node Execution Crashed: {func.__name__}", exc_info=True)
-            raise GraphStateError(f"Node {func.__name__} crashed", original_exception=e)
+            raise GraphStateError(f"Node {func.__name__} crashed", original_exception=exc) from exc
 
     @functools.wraps(func)
     async def async_wrapper(*args, **kwargs):
         try:
             return await func(*args, **kwargs)
-        except Exception as e:
+        except Exception as exc:
             logger.error(f"Node Execution Crashed: {func.__name__}", exc_info=True)
-            raise GraphStateError(f"Node {func.__name__} crashed", original_exception=e)
-            
-    import asyncio
-    if getattr(func, "is_coroutine_function", False) or asyncio.iscoroutinefunction(func):
-        return async_wrapper
-    return sync_wrapper
+            raise GraphStateError(f"Node {func.__name__} crashed", original_exception=exc) from exc
+
+    return async_wrapper if _is_async(func) else sync_wrapper
 
 
 def celery_agent_boundary(func: Callable) -> Callable:
@@ -135,6 +137,7 @@ def celery_agent_boundary(func: Callable) -> Callable:
                     }
                 else:
                     from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+
                     from src.core.database import DATABASE_URL
                     conn_string = DATABASE_URL.replace("+asyncpg", "")
                     async with AsyncPostgresSaver.from_conn_string(conn_string) as checkpointer:
