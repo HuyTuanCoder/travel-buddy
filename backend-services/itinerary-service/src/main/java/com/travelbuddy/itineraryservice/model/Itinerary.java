@@ -46,6 +46,10 @@ public class Itinerary {
   @Column(name = "collaboration_mode", nullable = false, columnDefinition = "varchar(16) default 'OPEN'")
   private CollaborationMode collaborationMode = CollaborationMode.OPEN;
 
+  // Per-trip monotonic sequence counter stamped on outbox events inside the business transaction.
+  @Column(name = "event_seq", nullable = false, columnDefinition = "bigint default 0")
+  private long eventSeq = 0L;
+
   @Column(name = "created_at", nullable = false, updatable = false)
   private Instant createdAt;
 
@@ -139,5 +143,13 @@ public class Itinerary {
 
   public void setUpdatedAt(Instant updatedAt) {
     this.updatedAt = updatedAt;
+  }
+
+  public long getEventSeq() {
+    return eventSeq;
+  }
+
+  public void setEventSeq(long eventSeq) {
+    this.eventSeq = eventSeq;
   }
 }

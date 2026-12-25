@@ -20,6 +20,7 @@ volumes:
   langfuse-data:
   analytics-db-data:
   grafana-data:
+  kafka-data:
 
 # SHARED HEALTH CHECK
 # Every Spring Boot service answers GET /actuator/health with {"status":"UP"} once it
@@ -597,4 +598,63 @@ services:
       - travel-buddy-network
     depends_on:
       analytics-db:
+        condition: service_healthy
+
+  # =====================================================================
+  # Messaging Profile (--profile messaging) — opt-in, default stack unchanged
+  # =====================================================================
+
+  # Apache Kafka 4.4.0 in single-node KRaft mode (no ZooKeeper).
+  # Internal containers use kafka:9092; host tools use localhost:29092.
+  kafka:
+    image: apache/kafka:4.4.0
+    container_name: travel-buddy-kafka
+    profiles: ["messaging"]
+    hostname: kafka
+    ports:
+      - "29092:29092"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: "broker,controller"
+      KAFKA_LISTENERS: "PLAINTEXT://kafka:9092,CONTROLLER://kafka:9093,PLAINTEXT_HOST://0.0.0.0:29092"
+      KAFKA_ADVERTISED_LISTENERS: "PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:29092"
+      KAFKA_INTER_BROKER_LISTENER_NAME: "PLAINTEXT"
+      KAFKA_CONTROLLER_LISTENER_NAMES: "CONTROLLER"
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: "PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT,CONTROLLER:PLAINTEXT"
+      KAFKA_CONTROLLER_QUORUM_VOTERS: "1@kafka:9093"
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      # Explicit topic declaration only (never auto-create misspelled or 1-partition topics).
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_DIRS: "/var/lib/kafka/data"
+      CLUSTER_ID: "MkU3OEVBNTcwNTJENDM2Qk"
+      KAFKA_HEAP_OPTS: "-Xmx512m -Xms512m"
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    networks:
+      - travel-buddy-network
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server kafka:9092 >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+
+  # Kafbat UI (maintained community fork of Provectus Kafka UI) on host port 8090.
+  kafka-ui:
+    image: ghcr.io/kafbat/kafka-ui:v1.5.1
+    container_name: travel-buddy-kafka-ui
+    profiles: ["messaging"]
+    ports:
+      - "8090:8080"
+    environment:
+      KAFKA_CLUSTERS_0_NAME: "local"
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: "kafka:9092"
+      JAVA_TOOL_OPTIONS: "-Xmx256m -Xms128m"
+    networks:
+      - travel-buddy-network
+    depends_on:
+      kafka:
         condition: service_healthy
